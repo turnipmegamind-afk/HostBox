@@ -47,7 +47,7 @@ enum class Route(private val idTitle: String, private val enTitle: String, priva
     LOGS("Catatan teknis", "Technical logs", "Telusuri penyebab error", "Track down the cause of errors"),
     TUNNEL("Tautan publik", "Public link", "Akses website dari internet", "Open your website from the internet"),
     BACKUP("Cadangan", "Backup", "Simpan dan pulihkan data", "Save and restore your data"),
-    SETTINGS("Pengaturan", "Settings", "Bahasa, mulai otomatis, jaringan, dan mode root", "Language, auto start, network, and root mode"),
+    SETTINGS("Pengaturan", "Settings", "Bahasa, tema, terminal, jaringan, dan mode root", "Language, theme, terminal, network, and root mode"),
     GUIDE("Panduan", "Guide", "Penjelasan seluruh fitur dan paket", "How every feature and package works"),
     ABOUT("Tentang dan kredit", "About and credits", "Pengembang, lisensi, dan pustaka yang digunakan", "Developer, licenses, and libraries used");
 
@@ -117,7 +117,7 @@ private fun Detail(route: Route, nav: NavHostController, content: @Composable ()
         navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Kembali", "Back")) } },
         windowInsets = WindowInsets(0),
     )
-    HorizontalDivider(thickness = 2.dp, color = Hb.Ink)
+    HorizontalDivider(thickness = 2.dp, color = Hb.Edge)
     Box(Modifier.weight(1f)) { content() }
 }
 
@@ -154,7 +154,7 @@ fun PondokRoot(vm: MainViewModel = koinViewModel()) {
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 Column {
-                    HorizontalDivider(thickness = 2.dp, color = Hb.Ink)
+                    HorizontalDivider(thickness = 2.dp, color = Hb.Edge)
                     NavigationBar(containerColor = Hb.Card, tonalElevation = 0.dp) {
                         tabs.forEach { (tab, icon) ->
                             val label = if (tab == Route.BOT_WA) "Bot" else tab.title
@@ -163,7 +163,7 @@ fun PondokRoot(vm: MainViewModel = koinViewModel()) {
                                 onClick = { nav.selectTab(tab, route) },
                                 icon = { Icon(icon, null) }, label = { Text(label, fontWeight = FontWeight.Bold) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    indicatorColor = Hb.Lime, selectedIconColor = Hb.Ink,
+                                    indicatorColor = Hb.Lime, selectedIconColor = Hb.OnLime,
                                     selectedTextColor = Hb.Ink, unselectedIconColor = Hb.Muted, unselectedTextColor = Hb.Muted,
                                 ),
                             )

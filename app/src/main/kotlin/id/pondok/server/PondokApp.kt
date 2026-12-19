@@ -15,6 +15,7 @@ class PondokApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Lang.init(this)
+        UiPrefs.init(this)
         recordCrashes()
         startKoin {
             androidContext(this@PondokApp)

@@ -1,6 +1,16 @@
 package id.pondok.server.ui
 
 import id.pondok.server.tr
+import id.pondok.server.UiPrefs
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.termux.terminal.TerminalColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -24,6 +34,8 @@ import id.pondok.server.runtime.TerminalStore
 private class Client(private val context: Context) : TerminalSessionClient, TerminalViewClient {
     var view: TerminalView? = null
     var ctrl = false
+    /** Called when the emulator is created on first layout, so colors can be applied to it. */
+    var onEmulatorReady: () -> Unit = {}
     private val clipboard get() = context.getSystemService(ClipboardManager::class.java)
 
     override fun onTextChanged(changedSession: TerminalSession) { view?.onScreenUpdated() }
@@ -58,7 +70,7 @@ private class Client(private val context: Context) : TerminalSessionClient, Term
     override fun readShiftKey() = false
     override fun readFnKey() = false
     override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession) = false
-    override fun onEmulatorSet() {}
+    override fun onEmulatorSet() { onEmulatorReady() }
 
     // Deliberately silent: terminal content may contain secrets.
     override fun logError(tag: String?, message: String?) {}
@@ -86,22 +98,71 @@ fun TerminalScreen(vm: MainViewModel, key: String, initialCommand: String?, modi
     Column(modifier.imePadding()) {
         error?.let { Text(it) }
         val active = session ?: return@Column
+        // Read here so a change in Settings recomposes and re-styles the open terminal.
+        val preset = TerminalPresets.current
+        val fontSize = UiPrefs.terminalFontSize
+        fun TerminalView.style() {
+            TerminalColors.COLOR_SCHEME.updateWith(preset.toProperties())
+            active.emulator?.mColors?.reset()
+            setBackgroundColor(preset.background)
+            setTextSize((fontSize * resources.displayMetrics.scaledDensity).toInt())
+            onScreenUpdated()
+            invalidate()
+        }
         AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = {
             TerminalView(it, null).apply {
                 client.view = this
+                client.onEmulatorReady = { style() }
                 setTerminalViewClient(client)
-                setTextSize((12 * resources.displayMetrics.scaledDensity).toInt())
                 isFocusable = true
                 isFocusableInTouchMode = true
+                style()
                 attachSession(active)
                 postDelayed({ TerminalStore.takeInitialInput(key).forEach(active::write) }, 500)
             }
+        }, update = { view ->
+            client.onEmulatorReady = { view.style() }
+            view.style()
         })
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            val keys = listOf("Esc" to "\u001b", "Tab" to "\t", "↑" to "\u001b[A", "↓" to "\u001b[B", "←" to "\u001b[D", "→" to "\u001b[C", "|" to "|", "/" to "/", "-" to "-")
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            // Arrow keys follow the cursor mode the program asked for (nano, less, vim use "ESC O").
+            fun arrow(letter: Char) = (if (active.emulator?.isCursorKeysApplicationMode == true) "\u001bO" else "\u001b[") + letter
             TextButton({ client.ctrl = true }) { Text("Ctrl") }
-            keys.forEach { (label, value) -> TextButton({ active.write(value) }) { Text(label) } }
+            RepeatKey("Esc") { active.write("\u001b") }
+            RepeatKey("Tab") { active.write("\t") }
+            RepeatKey("↑") { active.write(arrow('A')) }
+            RepeatKey("↓") { active.write(arrow('B')) }
+            RepeatKey("←") { active.write(arrow('D')) }
+            RepeatKey("→") { active.write(arrow('C')) }
+            listOf("|", "/", "-").forEach { symbol -> RepeatKey(symbol) { active.write(symbol) } }
             TextButton({ client.onPasteTextFromClipboard(active) }) { Text(tr("Tempel", "Paste")) }
         }
     }
+}
+
+/**
+ * An extra-keys button that types once on touch and keeps repeating while it is held,
+ * like a hardware keyboard: a short pause first, then a steady repeat.
+ */
+@Composable
+private fun RepeatKey(label: String, onKey: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(onKey)
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    val repeat = scope.launch {
+                        latest()
+                        delay(400)
+                        while (isActive) { latest(); delay(50) }
+                    }
+                    tryAwaitRelease()
+                    repeat.cancel()
+                })
+            }
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
 }

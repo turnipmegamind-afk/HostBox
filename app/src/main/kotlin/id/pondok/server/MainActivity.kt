@@ -14,6 +14,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        // The activity is recreated when the phone switches dark mode, so this stays current.
+        UiPrefs.updateSystemDark(this)
         setContent { PondokRoot() }
     }
 }

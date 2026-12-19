@@ -261,7 +261,7 @@ fun MoreScreen(tunnel: Boolean, open: (Route) -> Unit) = Page {
         ) {
             Box(
                 Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(tint)
-                    .border(2.dp, Hb.Ink, RoundedCornerShape(10.dp)),
+                    .border(2.dp, Hb.Edge, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center,
             ) { Icon(painterResource(icon), null, Modifier.size(24.dp), tint = Color.Unspecified) }
             Column(Modifier.weight(1f)) {

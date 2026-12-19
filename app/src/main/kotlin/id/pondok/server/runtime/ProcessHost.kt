@@ -67,6 +67,11 @@ class ProcessHost(private val paths: RuntimePaths) {
                 // stop() closes the pipe while this thread is reading it. Uncaught, that crashed the app.
             }
             val code = process.waitFor()
+            // Record how the program ended. 128+N means it was killed by signal N (137 = killed by Android or out of memory).
+            runCatching {
+                log.appendText("--- " + tr("berhenti dengan kode $code", "stopped with code $code") +
+                    (if (code > 128) tr(" (dihentikan sinyal ${code - 128})", " (killed by signal ${code - 128})") else "") + " ---\n")
+            }
             handle.exitCode = code
             onExit(code)
         }

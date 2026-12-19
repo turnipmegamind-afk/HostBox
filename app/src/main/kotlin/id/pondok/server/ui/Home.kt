@@ -84,11 +84,11 @@ private fun Meter(fraction: Float, tone: Color) {
 @Composable
 private fun Tile(modifier: Modifier, title: String, detail: String, fraction: Float?, tint: Color) {
     Column(
-        modifier.brutal(Hb.Card, Hb.Ink, Hb.Ink, radius = 12.dp).padding(12.dp),
+        modifier.brutal(Hb.Card, Hb.Edge, Hb.Shade, radius = 12.dp).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(tint).border(1.5.dp, Hb.Ink, CircleShape))
+            Box(Modifier.size(10.dp).clip(CircleShape).background(tint).border(1.5.dp, Hb.Edge, CircleShape))
             Text(title, color = Hb.Ink, fontWeight = FontWeight.Black, fontSize = 13.sp)
         }
         Text(detail, color = Hb.Muted, fontSize = 12.sp)
@@ -99,7 +99,7 @@ private fun Tile(modifier: Modifier, title: String, detail: String, fraction: Fl
 @Composable
 private fun Chip(text: String, color: Color) {
     Row(
-        Modifier.background(Hb.Card, RoundedCornerShape(50)).border(1.5.dp, Hb.Ink, RoundedCornerShape(50))
+        Modifier.background(Hb.Card, RoundedCornerShape(50)).border(1.5.dp, Hb.Edge, RoundedCornerShape(50))
             .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -148,7 +148,7 @@ fun HomeScreen(vm: MainViewModel, open: (Route) -> Unit) = Page {
     }
 
     Row(
-        Modifier.fillMaxWidth().brutal(if (on) Hb.LimeSoft else Hb.Butter, Hb.Ink, Hb.Ink).padding(16.dp),
+        Modifier.fillMaxWidth().brutal(if (on) Hb.HeroOn else Hb.HeroOff, Hb.Edge, Hb.Shade).padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -171,8 +171,8 @@ fun HomeScreen(vm: MainViewModel, open: (Route) -> Unit) = Page {
                 if (!wantOn) confirmOff = true
                 else vm.controller.message.value = tr("Aktifkan bot atau website melalui kartu di bawah.", "Turn on a bot or website from the cards below.")
             }, colors = SwitchDefaults.colors(
-                checkedTrackColor = Hb.Ink, checkedThumbColor = Hb.Lime, checkedBorderColor = Hb.Ink,
-                uncheckedTrackColor = Hb.Card, uncheckedThumbColor = Hb.Ink, uncheckedBorderColor = Hb.Ink,
+                checkedTrackColor = Hb.Shade, checkedThumbColor = Hb.Lime, checkedBorderColor = Hb.Edge,
+                uncheckedTrackColor = Hb.Card, uncheckedThumbColor = Hb.Ink, uncheckedBorderColor = Hb.Edge,
             ))
         }
     }
@@ -208,7 +208,7 @@ fun HomeScreen(vm: MainViewModel, open: (Route) -> Unit) = Page {
 
     // Soft dark-on-light log card instead of a black block.
     Column(
-        Modifier.fillMaxWidth().brutal(Color(0xFFF0EEE6), Hb.Ink, Hb.Ink, radius = 12.dp).padding(12.dp),
+        Modifier.fillMaxWidth().brutal(Hb.Sunken, Hb.Edge, Hb.Shade, radius = 12.dp).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -218,9 +218,9 @@ fun HomeScreen(vm: MainViewModel, open: (Route) -> Unit) = Page {
         val log = latest
         if (log == null) Text(tr("Belum ada aktivitas.", "No activity yet."), color = Hb.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
         else log.second.lines().filter { it.isNotBlank() }.takeLast(3).forEach {
-            Text("${log.first}: $it", color = Color(0xFF33383E), fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${log.first}: $it", color = Hb.Ink.copy(alpha = 0.85f), fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        TextButton({ open(Route.LOGS) }, contentPadding = PaddingValues(0.dp)) { Text(tr("Lihat semua log →", "View all logs →"), color = Color(0xFF3F6B00), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+        TextButton({ open(Route.LOGS) }, contentPadding = PaddingValues(0.dp)) { Text(tr("Lihat semua log →", "View all logs →"), color = Hb.Link, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
     }
 }
 

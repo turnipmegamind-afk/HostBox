@@ -1,5 +1,16 @@
 # Riwayat perubahan
 
+## [0.6.3] - 2026-12-19
+
+### Ditambahkan
+- Tema gelap di Pengaturan > Tema (Otomatis, Terang, Gelap).
+- Paket warna dan ukuran huruf terminal di Pengaturan > Tampilan terminal.
+
+### Diperbaiki
+- Teks terminal tidak terlihat di latar terang.
+- Tombol panah terminal kini berulang saat ditahan.
+- Ikon aplikasi tidak lagi berlatar putih.
+
 ## [0.6.2] - 2026-12-19
 
 ### Diperbaiki

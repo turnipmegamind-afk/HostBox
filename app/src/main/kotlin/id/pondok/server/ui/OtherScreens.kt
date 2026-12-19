@@ -10,6 +10,14 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.pondok.server.BuildConfig
 import id.pondok.server.Lang
+import id.pondok.server.UiPrefs
+import id.pondok.server.AppTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -137,6 +145,46 @@ fun SettingsScreen(vm: MainViewModel) = Page {
             FilterChip(!Lang.english, { Lang.set(context, false) }, { Text("Bahasa Indonesia") })
             FilterChip(Lang.english, { Lang.set(context, true) }, { Text("English") })
         }
+    }
+    Section(tr("Tema", "Theme")) {
+        Text(tr("Otomatis mengikuti mode gelap di pengaturan HP.", "Automatic follows the phone's dark mode setting."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Buttons {
+            FilterChip(UiPrefs.theme == AppTheme.SYSTEM, { UiPrefs.setTheme(context, AppTheme.SYSTEM) }, { Text(tr("Otomatis", "Automatic")) })
+            FilterChip(UiPrefs.theme == AppTheme.LIGHT, { UiPrefs.setTheme(context, AppTheme.LIGHT) }, { Text(tr("Terang", "Light")) })
+            FilterChip(UiPrefs.theme == AppTheme.DARK, { UiPrefs.setTheme(context, AppTheme.DARK) }, { Text(tr("Gelap", "Dark")) })
+        }
+    }
+    Section(tr("Tampilan terminal", "Terminal appearance")) {
+        Text(tr("Pilih paket warna. Semua terminal langsung ikut berganti.", "Pick a color set. Every terminal switches right away."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Buttons {
+            FilterChip(UiPrefs.terminalPreset == "auto", { UiPrefs.setTerminalPreset(context, "auto") }, { Text(tr("Ikuti tema", "Match theme")) })
+            TerminalPresets.all.forEach { preset ->
+                FilterChip(UiPrefs.terminalPreset == preset.id, { UiPrefs.setTerminalPreset(context, preset.id) }, { Text(preset.name) })
+            }
+        }
+        val preset = TerminalPresets.current
+        val fontSize = UiPrefs.terminalFontSize
+        // Small live preview of the chosen colors and font size.
+        androidx.compose.foundation.layout.Column(
+            androidx.compose.ui.Modifier.fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Color(preset.background), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                .border(2.dp, Hb.Edge, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                .padding(12.dp),
+        ) {
+            val mono = androidx.compose.ui.text.font.FontFamily.Monospace
+            Text("pondok:~# ls", color = androidx.compose.ui.graphics.Color(preset.foreground), fontFamily = mono, fontSize = fontSize.sp)
+            androidx.compose.foundation.layout.Row {
+                listOf(4 to "bots  ", 2 to "index.js  ", 1 to "error.log").forEach { (index, text) ->
+                    Text(text, color = androidx.compose.ui.graphics.Color(preset.ansi[index]), fontFamily = mono, fontSize = fontSize.sp)
+                }
+            }
+        }
+        Text(tr("Ukuran huruf: $fontSize", "Font size: $fontSize"))
+        Slider(
+            fontSize.toFloat(), { UiPrefs.setTerminalFontSize(context, it.toInt()) },
+            valueRange = UiPrefs.MIN_FONT.toFloat()..UiPrefs.MAX_FONT.toFloat(),
+            steps = UiPrefs.MAX_FONT - UiPrefs.MIN_FONT - 1,
+        )
     }
     Section(tr("Mulai otomatis saat perangkat menyala", "Start automatically at boot")) {
         Switch(app?.startOnBoot == true, { value -> vm.io { vm.settings.setApp(app!!.copy(startOnBoot = value)) } })
