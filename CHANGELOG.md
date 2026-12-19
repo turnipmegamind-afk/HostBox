@@ -1,10 +1,24 @@
 # Riwayat perubahan
 
+## [0.6.5] - 2026-12-19
+
+### Ditambahkan
+- Adminer untuk MariaDB dan PostgreSQL (folder `adminer/`), tampilan neobrutalist untuk HP.
+- Lihat database, tabel, dan struktur tabel; isi tabel per halaman dan bisa diurutkan.
+- Tambah, edit, dan hapus baris (untuk tabel yang punya primary key).
+- Jalankan SQL, riwayat query, import `.sql`, ekspor CSV/SQL.
+- Simpan koneksi tanpa password.
+
+### Keamanan
+- Adminer hanya bisa dibuka dari HP sendiri (`127.0.0.1`) secara bawaan.
+- Password tidak disimpan di browser; sesi habis setelah 2 jam.
+- Perlindungan SQL injection dan XSS.
+
 
 ## [0.6.4] - 2026-12-19
 
 ### Diperbaiki
-- PostgreSQL tidak lagi macet saat pertama kali dinyalakan (initdb berhenti di "selecting default max_connections").
+- PostgreSQL tidak lagi macet saat pertama kali dinyalakan (initdb berhenti di "sele⁷cting default max_connections").
 - Log layanan kini mencatat kode berhenti setiap kali program mati.
 
 ## [0.6.3] - 2026-12-19
