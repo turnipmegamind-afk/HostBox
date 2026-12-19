@@ -1,0 +1,56 @@
+From f92e4a80b85d3bb0d5c949b76e54023c8bf6b79e Mon Sep 17 00:00:00 2001
+From: Adminer HostBox <adminer@hostbox.local>
+Date: Sun, 20 Dec 2026 00:39:05 +0700
+Subject: [PATCH] docs: tambah CHANGELOG Adminer v1.0.0
+
+---
+ adminer/CHANGELOG.md | 37 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+ create mode 100644 adminer/CHANGELOG.md
+
+diff --git a/adminer/CHANGELOG.md b/adminer/CHANGELOG.md
+new file mode 100644
+index 0000000..3babf67
+--- /dev/null
++++ b/adminer/CHANGELOG.md
+@@ -0,0 +1,37 @@
++# Changelog
++
++Semua perubahan penting pada Adminer HostBox dicatat di sini.
++Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
++
++## [1.0.0] - 2026-12-20
++
++### Ditambahkan
++
++- Pengelola database berbasis web untuk **MariaDB** dan **PostgreSQL** dalam satu aplikasi
++- Layar koneksi dengan pilihan engine, port otomatis (3306 / 5432), dan opsi simpan koneksi tanpa password
++- Daftar database dan tabel, termasuk schema PostgreSQL selain `public`, dengan pencarian tabel
++- Tab **Data**: isi tabel per halaman (50 baris), urutkan per kolom, penanda primary key
++- Tambah, edit, dan hapus baris lewat form, dengan opsi nilai `NULL` per kolom
++- Tab **Struktur**: kolom, tipe data, null, default, dan extra
++- Tab **SQL**: jalankan satu atau beberapa query sekaligus, pintasan Ctrl+Enter, dan waktu eksekusi
++- Riwayat 20 query terakhir
++- Import file `.sql` (maks 24 MB)
++- Ekspor tabel ke CSV atau SQL (`CREATE TABLE` untuk MariaDB + `INSERT`), dan ekspor hasil query ke CSV
++- Tampilan neobrutalist yang dibuat khusus untuk layar HP
++
++### Keamanan
++
++- Server hanya mendengarkan `127.0.0.1` secara bawaan (bisa diubah lewat `HOST`)
++- Password database hanya disimpan di memori server selama sesi, tidak pernah di browser
++- Sesi otomatis berakhir setelah 2 jam tidak dipakai
++- Query edit/hapus baris memakai parameter, bukan teks yang digabung, untuk mencegah SQL injection
++- Data dari database ditampilkan sebagai teks biasa (bukan HTML) untuk mencegah XSS
++- Header `Content-Security-Policy` dan `X-Content-Type-Options` pada setiap respons
++
++### Batasan yang diketahui
++
++- Edit dan hapus baris hanya untuk tabel yang punya primary key
++- Hasil query yang ditampilkan dibatasi 1.000 baris
++- Ekspor SQL PostgreSQL belum menyertakan struktur tabel (pakai `pg_dump --schema-only`)
++- Jumlah baris di daftar tabel masih berupa perkiraan
++- Belum terhubung dengan tombol start/stop di aplikasi HostBox
+-- 
+2.43.0
+

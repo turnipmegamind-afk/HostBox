@@ -29,9 +29,10 @@ const maria = {
   limitOne: ' LIMIT 1',
 
   async connect(cfg, db) {
+    // Host yang diawali "/" dianggap socket Unix, misalnya /run/mysqld/mysqld.sock.
+    const target = String(cfg.host).startsWith('/') ? { socketPath: cfg.host } : { host: cfg.host, port: cfg.port };
     const c = await mysql.createConnection({
-      host: cfg.host,
-      port: cfg.port,
+      ...target,
       user: cfg.user,
       password: cfg.password,
       database: db || cfg.database || undefined,
@@ -87,6 +88,7 @@ const postgres = {
   limitOne: '',
 
   async connect(cfg, db) {
+    // Untuk PostgreSQL, host yang diawali "/" adalah folder socket, misalnya /tmp.
     const c = new pg.Client({
       host: cfg.host,
       port: cfg.port,

@@ -57,6 +57,30 @@ class ScriptManager(private val context: Context, private val paths: RuntimePath
         }
     }
 
+    /** True when this APK carries Adminer (built by scripts/bundle-adminer.sh). */
+    fun hasAdminerBundle(): Boolean = ADMINER_ZIP in context.assets.list("").orEmpty()
+
+    /**
+     * Unpacks Adminer with its node_modules into Debian and registers it as a background program.
+     * Running again updates the code; Adminer keeps no data of its own.
+     */
+    suspend fun installAdminer(): Worker {
+        check(paths.installed) { tr("Debian belum terpasang", "Debian is not installed") }
+        check(hasAdminerBundle()) { tr("Adminer tidak ikut dalam APK ini", "This APK does not include Adminer") }
+        val target = paths.guest(ADMINER_DIR)
+        target.deleteRecursivelySafe()
+        context.assets.open(ADMINER_ZIP).use { SafeZip.extract(it, target, AndroidFs, ExtractLimits(5_000, 64L shl 20)) }
+        val environment = "HOST=127.0.0.1\nPORT=$ADMINER_PORT"
+        val existing = dao.allWorkers().firstOrNull { it.directory == ADMINER_DIR }
+        if (existing != null) {
+            val updated = existing.copy(command = "node server.js", environment = environment)
+            dao.save(updated)
+            return updated
+        }
+        val worker = Worker(name = "adminer", directory = ADMINER_DIR, command = "node server.js", environment = environment)
+        return worker.copy(id = dao.save(worker))
+    }
+
     /** True when everything the script needs ships with the app, so npm is not required. */
     fun useBundledModules(worker: Worker): Boolean {
         if ("wa-modules.zip" !in context.assets.list("").orEmpty()) return false
@@ -99,5 +123,11 @@ class ScriptManager(private val context: Context, private val paths: RuntimePath
             if (file.isDirectory) { target.mkdirs(); copyInto(file, guestDir, path) }
             else { target.parentFile?.mkdirs(); file.copyTo(target, overwrite = true) }
         }
+    }
+
+    companion object {
+        const val ADMINER_DIR = "/root/adminer"
+        const val ADMINER_PORT = 8088
+        private const val ADMINER_ZIP = "adminer.zip"
     }
 }

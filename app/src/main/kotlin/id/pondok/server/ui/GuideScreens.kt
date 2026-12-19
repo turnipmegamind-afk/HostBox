@@ -75,6 +75,8 @@ private val topicsId: List<Pair<String, String>> = listOf(
     "Database" to """
         Membuat, menampilkan, dan menghapus database, serta menjalankan query SQL sederhana untuk MariaDB dan PostgreSQL. Layanan database harus dalam keadaan aktif. Query yang dapat mengubah atau menghapus data akan meminta konfirmasi.
 
+        Adminer: tampilan web untuk melihat tabel, mengubah baris, menjalankan SQL, serta impor dan ekspor. Pasang Node.js + npm terlebih dahulu, lalu ketuk Pasang dan nyalakan di menu Database. Tombol Buka langsung masuk tanpa password dan hanya bisa dipakai dari HP ini.
+
         Database tidak termasuk dalam Cadangan. Buat salinan manual melalui Terminal, misalnya: mariadb-dump NAMA > /root/NAMA.sql
     """,
     "Program latar" to """
@@ -194,6 +196,8 @@ private val topicsEn: List<Pair<String, String>> = listOf(
     """,
     "Database" to """
         Create, list, and delete databases, and run simple SQL queries on MariaDB and PostgreSQL. The database service must be running. Queries that can change or delete data ask for confirmation first.
+
+        Adminer: a web view to browse tables, edit rows, run SQL, and import or export. Install Node.js + npm first, then tap Install and start in the Database menu. Open signs you in without a password and works from this phone only.
 
         Databases are not included in Backup. Make a manual copy from the Terminal, for example: mariadb-dump NAME > /root/NAME.sql
     """,

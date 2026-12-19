@@ -44,7 +44,7 @@ berkas, database, dan SSH juga tersedia.
 | 🤖 **Bot WhatsApp** | Menu, catatan, pengingat, sambutan anggota baru, anti-tautan, dan kick. Pairing cukup dengan kode. |
 | ✈️ **Bot Telegram** | Menu, catatan, pengingat, dan katalog melalui API resmi Telegram. |
 | 🌐 **Website** | nginx + PHP, beberapa proyek dengan port berbeda, dan tautan publik lewat Cloudflare Tunnel. |
-| 🗄️ **Database** | MariaDB dan PostgreSQL, lengkap dengan layar query SQL. |
+| 🗄️ **Database** | MariaDB dan PostgreSQL, lengkap dengan layar query SQL dan Adminer (kelola tabel lewat tampilan web). |
 | 💻 **Terminal & Berkas** | Terminal Linux penuh dan pengelola berkas untuk mengedit, mengunggah, dan mengunduh. |
 | ⏱️ **Program latar** | Jalankan perintah apa pun terus-menerus, dengan mulai ulang otomatis dan jadwal aktif. |
 | 💾 **Cadangan** | Simpan dan pulihkan data bot, website, serta jadwal dalam satu berkas. |

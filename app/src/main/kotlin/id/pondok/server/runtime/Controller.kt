@@ -158,7 +158,26 @@ class Controller(
     private fun botSecrets(directory: String): Map<String, String> = when (directory) {
         "/root/bots/telegram" -> listOfNotNull(secrets.get("telegram_token")?.let { "BOT_TOKEN" to it }).toMap()
         "/root/bots/whatsapp" -> listOfNotNull(secrets.get("wa_owner")?.let { "OWNER_NUMBER" to it }).toMap()
+        ScriptManager.ADMINER_DIR -> mapOf("ADMINER_KEY" to adminerKey())
         else -> emptyMap()
+    }
+
+    /** Shared secret between the app and Adminer, created once and kept in the Keystore-backed store. */
+    private fun adminerKey(): String = secrets.get("adminer_key") ?: ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        .joinToString("") { "%02x".format(it) }.also { secrets.put("adminer_key", it) }
+
+    /**
+     * A one-time sign-in link for Adminer: HMAC-SHA256 over "time:engine", valid for two minutes.
+     * Anyone else on the phone can reach the port, but without the key they only get the login form.
+     */
+    fun adminerLink(postgres: Boolean): String {
+        val engine = if (postgres) "postgresql" else "mariadb"
+        val time = System.currentTimeMillis() / 1000
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply {
+            init(javax.crypto.spec.SecretKeySpec(adminerKey().toByteArray(), "HmacSHA256"))
+        }
+        val signature = mac.doFinal("$time:$engine".toByteArray()).joinToString("") { "%02x".format(it) }
+        return "http://127.0.0.1:${ScriptManager.ADMINER_PORT}/#engine=$engine&t=$time&s=$signature"
     }
 
     private fun portOpen(port: Int) = try {
@@ -313,7 +332,7 @@ class Controller(
     suspend fun createProject(name: String, port: Int) {
         val lan = settings.runtimeNow().lanAccess
         val config = Nginx.site(name, port, lan)
-        require(ServiceKind.values().none { it.port == port }) { tr("Port sudah digunakan oleh layanan bawaan", "This port is used by a built-in service") }
+        require(ServiceKind.values().none { it.port == port } && port != ScriptManager.ADMINER_PORT) { tr("Port sudah digunakan oleh layanan bawaan", "This port is used by a built-in service") }
         paths.guest("/var/www/$name").mkdirs()
         val index = paths.guest("/var/www/$name/index.php")
         if (!index.exists()) index.writeText("<?php echo 'Proyek $name aktif';\n")

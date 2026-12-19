@@ -1,5 +1,17 @@
 # Riwayat perubahan
 
+## [0.6.6] - 2026-12-20
+
+### Ditambahkan
+- Adminer kini menyatu dengan aplikasi: bagian **Adminer** di menu Database untuk memasang, menyalakan, mematikan, dan membukanya, tanpa Termux.
+- Tombol **Buka** langsung masuk ke MariaDB atau PostgreSQL tanpa mengetik password.
+- Adminer beserta komponennya ikut di dalam APK, jadi tidak perlu `npm install` di HP.
+- Panduan Database menjelaskan cara memakai Adminer.
+
+### Keamanan
+- Tautan masuk dari aplikasi hanya berlaku 2 menit dan sekali pakai, ditandatangani dengan kunci rahasia yang disimpan di Keystore.
+- Adminer selalu hanya mendengarkan `127.0.0.1`, meski Akses jaringan lokal aktif, dan port 8088 tidak bisa dipakai proyek web.
+
 ## [0.6.5] - 2026-12-19
 
 ### Ditambahkan

@@ -15,6 +15,16 @@ Tampilannya dibuat khusus untuk layar HP dengan gaya neobrutalist.
 - Ekspor tabel ke CSV atau SQL, dan ekspor hasil query ke CSV
 - Koneksi bisa disimpan (password tidak pernah disimpan)
 
+## Menjalankan dari HostBox (disarankan)
+
+1. Menu **Paket aplikasi**: pasang **Node.js + npm**.
+2. Menu **Layanan**: nyalakan MariaDB atau PostgreSQL.
+3. Menu **Database**, bagian **Adminer**: ketuk **Pasang dan nyalakan**.
+4. Ketuk **Buka MariaDB** atau **Buka PostgreSQL**. Browser terbuka dan langsung masuk tanpa password.
+
+Tautan dari tombol Buka hanya berlaku 2 menit dan sekali pakai. Kalau kedaluwarsa, ketuk Buka lagi.
+Login biasa dengan user dan password tetap bisa dipakai.
+
 ## Menjalankan di Termux
 
 ```bash
@@ -78,3 +88,4 @@ adminer/
 - Hasil query yang ditampilkan dibatasi 1.000 baris supaya HP tidak berat.
 - Ekspor SQL untuk PostgreSQL hanya berisi data (`INSERT`). Untuk struktur tabel, pakai `pg_dump --schema-only`.
 - Jumlah baris di daftar tabel adalah perkiraan (tanda `~`). Jumlah pasti terlihat di tab Data.
+- Untuk host, isi path yang diawali `/` untuk memakai socket, misalnya `/run/mysqld/mysqld.sock` (MariaDB) atau `/tmp` (PostgreSQL).

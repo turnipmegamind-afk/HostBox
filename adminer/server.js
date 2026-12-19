@@ -18,9 +18,18 @@ const PUBLIC = path.join(__dirname, 'public');
 
 const sessions = new Map();
 
+// Kunci dari aplikasi HostBox untuk login otomatis. Kosong = fitur ini mati.
+const HOSTBOX_KEY = process.env.ADMINER_KEY || '';
+const TICKET_TTL = 120; // detik
+const usedTickets = new Map();
+const MARIADB_SOCKET = process.env.ADMINER_MARIADB_SOCKET || '/run/mysqld/mysqld.sock';
+const MARIADB_CNF = process.env.ADMINER_MYCNF || '/root/.my.cnf';
+const PG_SOCKET_DIR = process.env.ADMINER_PG_SOCKET || '/tmp';
+
 setInterval(() => {
   const now = Date.now();
   for (const [k, s] of sessions) if (now - s.last > SESSION_TTL) sessions.delete(k);
+  for (const [k, until] of usedTickets) if (now > until) usedTickets.delete(k);
 }, 60 * 1000).unref();
 
 // ---------- helper ----------
@@ -100,6 +109,49 @@ function toCSV(columns, rows) {
   return [columns.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\r\n') + '\r\n';
 }
 
+async function openSession(eng, cfg) {
+  const conn = await eng.connect(cfg);
+  let version = '';
+  try { const [r] = await conn.query(eng.sql.version); version = String(r.rows[0][0]); }
+  finally { conn.close(); }
+  const token = crypto.randomBytes(24).toString('hex');
+  sessions.set(token, { eng, cfg, last: Date.now() });
+  return { token, engine: eng.name, version, user: cfg.user, host: cfg.host, port: cfg.port, database: cfg.database };
+}
+
+/** Membaca user & password root MariaDB yang dibuat HostBox di /root/.my.cnf. */
+function readMyCnf() {
+  let text;
+  try { text = fs.readFileSync(MARIADB_CNF, 'utf8'); }
+  catch { throw new HttpError(400, 'MariaDB belum pernah dijalankan. Nyalakan dulu lewat menu Layanan.'); }
+  const out = { user: 'root', password: '' };
+  let inClient = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith('[')) { inClient = line === '[client]'; continue; }
+    if (!inClient) continue;
+    const m = line.match(/^(user|password)\s*=\s*(.*)$/);
+    if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
+  return out;
+}
+
+/** Tiket = HMAC-SHA256(kunci, "waktu:engine"), berlaku 2 menit dan hanya sekali pakai. */
+function checkTicket(engine, t, sig) {
+  if (!HOSTBOX_KEY) throw new HttpError(403, 'Masuk otomatis hanya tersedia saat Adminer dijalankan dari HostBox');
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isInteger(t) || Math.abs(now - t) > TICKET_TTL) {
+    throw new HttpError(403, 'Tautan sudah kedaluwarsa. Buka lagi dari menu Database di HostBox.');
+  }
+  const expected = crypto.createHmac('sha256', HOSTBOX_KEY).update(`${t}:${engine}`).digest();
+  const given = Buffer.from(/^[0-9a-f]{64}$/.test(sig) ? sig : '', 'hex');
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    throw new HttpError(403, 'Tautan masuk tidak valid');
+  }
+  if (usedTickets.has(sig)) throw new HttpError(403, 'Tautan ini sudah dipakai. Buka lagi dari menu Database di HostBox.');
+  usedTickets.set(sig, Date.now() + TICKET_TTL * 2000);
+}
+
 // ---------- API ----------
 const api = {
   async 'POST /api/connect'(req, body) {
@@ -112,13 +164,27 @@ const api = {
       password: body.password || '',
       database: body.database || '',
     };
-    const conn = await eng.connect(cfg);
-    let version = '';
-    try { const [r] = await conn.query(eng.sql.version); version = String(r.rows[0][0]); }
-    finally { conn.close(); }
-    const token = crypto.randomBytes(24).toString('hex');
-    sessions.set(token, { eng, cfg, last: Date.now() });
-    return { token, engine: eng.name, version, user: cfg.user, host: cfg.host, port: cfg.port, database: cfg.database };
+    return openSession(eng, cfg);
+  },
+
+  async 'POST /api/auto'(req, body) {
+    const eng = engines[body.engine];
+    if (!eng) throw new HttpError(400, 'Engine tidak dikenal');
+    checkTicket(eng.name, Number(body.t), String(body.s || ''));
+    const cfg = eng.name === 'mariadb'
+      ? { host: MARIADB_SOCKET, port: eng.defaultPort, ...readMyCnf(), database: '' }
+      : { host: PG_SOCKET_DIR, port: eng.defaultPort, user: 'postgres', password: '', database: '' };
+    try {
+      return await openSession(eng, cfg);
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      const label = eng.name === 'mariadb' ? 'MariaDB' : 'PostgreSQL';
+      throw new HttpError(400, `${label} belum berjalan atau menolak akses. Nyalakan dulu lewat menu Layanan.\n(${err.message})`);
+    }
+  },
+
+  async 'GET /api/info'() {
+    return { hostbox: !!HOSTBOX_KEY };
   },
 
   async 'POST /api/disconnect'(req) {

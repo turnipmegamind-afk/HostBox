@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.pondok.core.Validate
 import id.pondok.server.data.Schedule
 import id.pondok.server.data.Worker
+import id.pondok.server.runtime.ScriptManager
 
 @Composable
 fun ProjectsScreen(vm: MainViewModel) = Page {
@@ -63,6 +64,7 @@ fun DatabaseScreen(vm: MainViewModel) = Page {
         FilterChip(!postgres, { postgres = false }, { Text("MariaDB") })
         FilterChip(postgres, { postgres = true }, { Text("PostgreSQL") })
     }
+    AdminerSection(vm, postgres, up)
     Text(tr("Layanan database harus dalam keadaan aktif.", "The database service must be running."))
     Section("Database") {
         Field(tr("Nama database", "Database name"), database, { database = it })
@@ -82,6 +84,50 @@ fun DatabaseScreen(vm: MainViewModel) = Page {
     }
     Section(tr("Ekspor manual (dump)", "Manual dump")) {
         Text(tr("Database tidak termasuk dalam cadangan. Jalankan perintah berikut di Terminal:\nmariadb-dump NAMA > /root/NAMA.sql\nrunuser -u postgres -- pg_dump -h /tmp NAMA > /root/NAMA.sql", "Databases are not included in backups. Run this in the Terminal:\nmariadb-dump NAME > /root/NAME.sql\nrunuser -u postgres -- pg_dump -h /tmp NAME > /root/NAME.sql"))
+    }
+}
+
+/** Install, start and open Adminer, the web manager in adminer/ that ships inside the APK. */
+@Composable
+private fun AdminerSection(vm: MainViewModel, postgres: Boolean, databaseUp: Boolean) {
+    val workers by vm.workers.collectAsStateWithLifecycle()
+    val busy by vm.controller.busy.collectAsStateWithLifecycle()
+    val uri = LocalUriHandler.current
+    val worker = workers.firstOrNull { it.directory == ScriptManager.ADMINER_DIR }
+    val bundled = remember { vm.scripts.hasAdminerBundle() }
+    val hasNode = remember(workers, busy) { vm.paths.installed && vm.paths.guest("/usr/bin/node").exists() }
+    val unpacked = remember(workers, busy) { vm.paths.installed && vm.paths.guest("${ScriptManager.ADMINER_DIR}/server.js").exists() }
+    val engine = if (postgres) "PostgreSQL" else "MariaDB"
+    fun install(start: Boolean) = vm.controller.submit(tr("Memasang Adminer", "Installing Adminer")) {
+        val wasRunning = worker?.desired == true
+        val installed = vm.scripts.installAdminer()
+        if (wasRunning) { vm.controller.setWorker(installed.id, false); kotlinx.coroutines.delay(1000) }
+        if (start || wasRunning) vm.controller.setWorker(installed.id, true)
+    }
+    Section("Adminer") {
+        Text(tr("Kelola database lewat tampilan web: lihat tabel, ubah data, jalankan SQL, impor, dan ekspor.",
+            "Manage databases in a web view: browse tables, edit rows, run SQL, import, and export."))
+        when {
+            !bundled -> Text(tr("Adminer tidak ikut dalam APK ini.", "This APK does not include Adminer."), color = MaterialTheme.colorScheme.error)
+            !hasNode -> Text(tr("Pasang \"Node.js + npm\" dulu lewat menu Paket aplikasi.", "Install \"Node.js + npm\" first from the Packages menu."),
+                color = MaterialTheme.colorScheme.error)
+            worker == null || !unpacked -> Button({ install(true) }, enabled = busy == null) { Text(tr("Pasang dan nyalakan", "Install and start")) }
+            else -> {
+                Text(tr("Status: ", "Status: ") + friendlyStatus(worker.status))
+                Buttons {
+                    if (worker.desired) OutlinedButton({ vm.io { vm.controller.setWorker(worker.id, false) } }) { Text(tr("Matikan", "Stop")) }
+                    else Button({ vm.io { vm.controller.setWorker(worker.id, true) } }) { Text(tr("Nyalakan", "Start")) }
+                    Button({ uri.openUri(vm.controller.adminerLink(postgres)) }, enabled = worker.status == "RUNNING") { Text(tr("Buka $engine", "Open $engine")) }
+                    TextButton({ install(false) }, enabled = busy == null) { Text(tr("Perbarui", "Update")) }
+                }
+                if (worker.status == "RUNNING" && !databaseUp) Text(
+                    tr("$engine belum aktif. Nyalakan dulu lewat menu Layanan supaya bisa masuk.", "$engine is not running. Start it from the Services menu to sign in."),
+                    color = MaterialTheme.colorScheme.error)
+                Text(tr("Hanya bisa dibuka dari HP ini (127.0.0.1:${ScriptManager.ADMINER_PORT}). Tombol Buka langsung masuk tanpa password; tautannya berlaku 2 menit dan sekali pakai.",
+                    "Only reachable from this phone (127.0.0.1:${ScriptManager.ADMINER_PORT}). Open signs you in without a password; the link works once, for 2 minutes."),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 

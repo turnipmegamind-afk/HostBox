@@ -4,3 +4,4 @@ build/
 local.properties
 app/src/main/jniLibs/
 app/src/main/assets/wa-modules.zip
+app/src/main/assets/adminer.zip

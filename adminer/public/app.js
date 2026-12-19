@@ -146,10 +146,7 @@ async function connect(e) {
   btn.textContent = 'Menghubungkan…';
   try {
     const out = await api('POST', '/api/connect', payload);
-    state.token = out.token;
-    state.info = out;
-    sessionStorage.setItem('adm_token', out.token);
-    sessionStorage.setItem('adm_info', JSON.stringify(out));
+    saveSession(out);
     if (f.remember.checked) {
       const { password, ...rest } = payload;
       const list = store('adm_saved', []).filter((c) =>
@@ -188,7 +185,8 @@ async function enterMain() {
   $('connect-view').hidden = true;
   $('main-view').hidden = false;
   $('status-tag').textContent = i.engine === 'mariadb' ? 'MariaDB' : 'PostgreSQL';
-  $('server-info').textContent = `${i.user}@${i.host}:${i.port} · ${i.version}`;
+  const where = String(i.host).startsWith('/') ? 'localhost (HostBox)' : `${i.host}:${i.port}`;
+  $('server-info').textContent = `${i.user}@${where} · ${i.version}`;
   await loadDatabases(i.database);
   renderHistory();
 }
@@ -533,5 +531,39 @@ $('import-file').addEventListener('change', importFile);
 $('clear-history').addEventListener('click', () => { save('adm_history', []); renderHistory(); });
 
 // ---------- mulai ----------
-if (state.token && state.info) enterMain().catch(() => logout(true));
+function saveSession(out) {
+  state.token = out.token;
+  state.info = out;
+  sessionStorage.setItem('adm_token', out.token);
+  sessionStorage.setItem('adm_info', JSON.stringify(out));
+}
+
+/** Tautan dari HostBox: #engine=...&t=...&s=... (sekali pakai, berlaku 2 menit). */
+async function autoLogin(hash) {
+  // Hapus tiket dari alamat supaya tidak tersimpan di riwayat atau terbagikan.
+  history.replaceState(null, '', location.pathname + location.search);
+  pickEngine(hash.get('engine') === 'postgresql' ? 'postgresql' : 'mariadb');
+  try {
+    if (state.token) await api('POST', '/api/disconnect').catch(() => {});
+    state.token = '';
+    const out = await api('POST', '/api/auto', { engine: hash.get('engine'), t: Number(hash.get('t')), s: hash.get('s') });
+    saveSession(out);
+    state.db = '';
+    sessionStorage.removeItem('adm_db');
+    await enterMain();
+  } catch (err) {
+    logout(true);
+    showError('connect-error', err.message);
+  }
+}
+
+// Tab yang sudah terbuka hanya menerima perubahan #, tanpa memuat ulang halaman.
+window.addEventListener('hashchange', () => {
+  const next = new URLSearchParams(location.hash.slice(1));
+  if (next.get('s')) autoLogin(next);
+});
+
+const hash = new URLSearchParams(location.hash.slice(1));
+if (hash.get('s')) autoLogin(hash);
+else if (state.token && state.info) enterMain().catch(() => logout(true));
 else renderSaved();

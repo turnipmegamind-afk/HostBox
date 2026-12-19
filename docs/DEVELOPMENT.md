@@ -35,6 +35,12 @@ Lewat GitHub (tanpa memasang apa pun di komputer):
 Lokal: JDK 17, Android SDK platform 35, `ANDROID_HOME` diatur, lalu `sh build.sh`.
 Instrumentation test: `sh gradlew connectedDebugAndroidTest` (perlu perangkat/emulator).
 
+`scripts/bundle-adminer.sh` mengemas folder `adminer/` beserta `node_modules`-nya (mysql2, pg) menjadi
+`app/src/main/assets/adminer.zip`, jadi HP tidak perlu menjalankan npm. Di menu Database, Adminer dipasang ke
+`/root/adminer` sebagai program latar (`node server.js`, port 8088, hanya 127.0.0.1). Tombol Buka membuat
+tautan sekali pakai `#engine=..&t=..&s=..` (HMAC-SHA256 dengan kunci `adminer_key` di SecretStore, berlaku
+2 menit); Adminer lalu masuk lewat socket memakai `/root/.my.cnf` (MariaDB) atau user `postgres` (PostgreSQL).
+
 `scripts/fetch-proot.py` mengambil proot dari repositori Termux dan memeriksa SHA-256.
 Setelah run pertama, simpan `scripts/proot.lock` ke repositori agar versinya terkunci
 (di GitHub Actions, berkas ini hanya terkunci bila Anda mengunggahnya).
