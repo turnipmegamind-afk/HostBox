@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#FFF4DC">
+  <title>Adminer · HostBox</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main id="app">
+
+    <!-- Layar koneksi -->
+    <section id="connect-view" class="view">
+      <header class="topbar">
+        <div class="brand"><span class="logo">DB</span><span>Adminer</span></div>
+        <span class="tag tag-off">belum terhubung</span>
+      </header>
+
+      <form id="connect-form" class="card" autocomplete="off">
+        <p class="label">Engine</p>
+        <div class="grid2" id="engine-pick">
+          <button type="button" class="chip active" data-engine="mariadb" data-port="3306">MariaDB :3306</button>
+          <button type="button" class="chip" data-engine="postgresql" data-port="5432">PostgreSQL :5432</button>
+        </div>
+
+        <div class="grid2">
+          <label>Host<input name="host" value="127.0.0.1" required></label>
+          <label>Port<input name="port" inputmode="numeric" value="3306" required></label>
+        </div>
+        <label>User<input name="user" value="root" required autocapitalize="off"></label>
+        <label>Password<input name="password" type="password"></label>
+        <label>Database <small>(opsional)</small><input name="database" autocapitalize="off"></label>
+        <label class="check"><input type="checkbox" name="remember" checked> Simpan koneksi (tanpa password)</label>
+
+        <button class="btn btn-go" type="submit">Hubungkan</button>
+        <p class="error" id="connect-error" hidden></p>
+      </form>
+
+      <div class="card" id="saved-box" hidden>
+        <p class="label">Koneksi tersimpan</p>
+        <div id="saved-list" class="list"></div>
+      </div>
+    </section>
+
+    <!-- Layar utama -->
+    <section id="main-view" class="view" hidden>
+      <header class="topbar">
+        <div class="brand"><span class="logo">DB</span><span>Adminer</span></div>
+        <div class="row-gap">
+          <span class="tag tag-on" id="status-tag">running</span>
+          <button class="btn btn-small" id="logout-btn" type="button">Keluar</button>
+        </div>
+      </header>
+
+      <div class="card">
+        <p class="meta" id="server-info"></p>
+        <p class="label">Database</p>
+        <div class="row-gap">
+          <select id="db-select"></select>
+          <button class="btn btn-small" id="refresh-btn" type="button" title="Muat ulang">↻</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between">
+          <p class="label" id="tables-label">Tabel</p>
+          <input id="table-filter" class="small-input" placeholder="Cari tabel…" autocapitalize="off">
+        </div>
+        <div id="table-list" class="list"></div>
+      </div>
+
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-tab="data" type="button">Data</button>
+        <button class="tab" data-tab="structure" type="button">Struktur</button>
+        <button class="tab" data-tab="sql" type="button">SQL</button>
+      </nav>
+
+      <!-- Tab data -->
+      <div class="card tab-panel" id="tab-data">
+        <p class="hint" id="data-empty">Pilih tabel dulu.</p>
+        <div id="data-box" hidden>
+          <div class="row-between wrap">
+            <strong id="data-title"></strong>
+            <div class="row-gap">
+              <button class="btn btn-small btn-go" id="insert-btn" type="button">+ Baris</button>
+              <button class="btn btn-small" id="export-csv" type="button">CSV</button>
+              <button class="btn btn-small" id="export-sql" type="button">SQL</button>
+            </div>
+          </div>
+          <p class="hint" id="pk-hint" hidden>Tabel ini tidak punya primary key, jadi baris tidak bisa diedit atau dihapus dari sini.</p>
+          <div class="table-wrap"><table class="grid" id="data-table"></table></div>
+          <div class="row-between pager">
+            <button class="btn btn-small" id="prev-btn" type="button">‹ Sebelumnya</button>
+            <span class="meta" id="page-info"></span>
+            <button class="btn btn-small" id="next-btn" type="button">Berikutnya ›</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab struktur -->
+      <div class="card tab-panel" id="tab-structure" hidden>
+        <p class="hint" id="structure-empty">Pilih tabel dulu.</p>
+        <div class="table-wrap"><table class="grid" id="structure-table"></table></div>
+      </div>
+
+      <!-- Tab SQL -->
+      <div class="card tab-panel" id="tab-sql" hidden>
+        <p class="label">SQL query</p>
+        <textarea id="sql-input" rows="6" spellcheck="false" autocapitalize="off" placeholder="SELECT * FROM users LIMIT 10;"></textarea>
+        <div class="grid2">
+          <button class="btn btn-go" id="run-btn" type="button">▶ Jalankan</button>
+          <label class="btn file-btn">⇪ Import .sql<input type="file" id="import-file" accept=".sql,.txt" hidden></label>
+        </div>
+        <p class="hint">Tips: tekan Ctrl+Enter untuk menjalankan. Beberapa query bisa dipisah dengan titik koma.</p>
+        <p class="error" id="sql-error" hidden></p>
+        <div id="sql-results"></div>
+
+        <div class="row-between">
+          <p class="label">Riwayat</p>
+          <button class="btn btn-small" id="clear-history" type="button">Hapus riwayat</button>
+        </div>
+        <div id="history-list" class="list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Dialog baris -->
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card">
+      <div class="row-between">
+        <strong id="modal-title">Edit baris</strong>
+        <button class="btn btn-small" id="modal-close" type="button" aria-label="Tutup">✕</button>
+      </div>
+      <form id="row-form"></form>
+      <p class="error" id="modal-error" hidden></p>
+      <div class="grid2">
+        <button class="btn btn-danger" id="row-delete" type="button">Hapus</button>
+        <button class="btn btn-go" id="row-save" type="button">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
