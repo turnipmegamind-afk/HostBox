@@ -16,6 +16,7 @@ const state = {
   rows: [],
   names: [],
   editRow: null,      // null = tambah baris baru
+  autoSql: '',        // query contoh yang diisi otomatis, bukan ketikan pengguna
 };
 
 const $ = (id) => document.getElementById(id);
@@ -209,6 +210,12 @@ async function selectDb(db) {
   state.db = db;
   state.table = null;
   sessionStorage.setItem('adm_db', db);
+  // Query contoh dan hasil dari database lama tidak berlaku lagi. Ketikan pengguna tetap dibiarkan.
+  const sql = $('sql-input');
+  if (state.autoSql && sql.value === state.autoSql) sql.value = '';
+  state.autoSql = '';
+  $('sql-results').replaceChildren();
+  showError('sql-error', '');
   renderTableArea();
   if (!db) return;
   try {
@@ -245,7 +252,10 @@ async function selectTable(t) {
   state.dir = 'asc';
   renderTables();
   const sql = $('sql-input');
-  if (!sql.value.trim()) sql.value = `SELECT * FROM ${quoteIdent(tableLabel(t))} LIMIT 20;`;
+  if (!sql.value.trim() || sql.value === state.autoSql) {
+    state.autoSql = `SELECT * FROM ${quoteIdent(tableLabel(t))} LIMIT 20;`;
+    sql.value = state.autoSql;
+  }
   await Promise.all([loadRows(), loadStructure()]);
 }
 

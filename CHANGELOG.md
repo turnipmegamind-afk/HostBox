@@ -1,5 +1,11 @@
 # Riwayat perubahan
 
+## [0.6.7] - 2026-12-20
+
+### Diperbaiki
+- Adminer: query contoh di tab SQL tidak lagi tertinggal setelah pindah database, sehingga tidak tercampur dengan query baru dan memicu error seperti `relation "..." does not exist`.
+- Adminer: query contoh ikut berganti saat memilih tabel lain, dan hasil query lama dibersihkan saat pindah database. Query yang Anda ketik sendiri tidak pernah dihapus.
+
 ## [0.6.6] - 2026-12-20
 
 ### Ditambahkan
