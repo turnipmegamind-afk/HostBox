@@ -13,8 +13,8 @@ android {
         applicationId = "id.pondok.server.lite"
         minSdk = 24
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.6.4"
+        versionCode = 15
+        versionName = "0.6.5"
         buildConfigField("boolean", "TUNNEL", "true")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
