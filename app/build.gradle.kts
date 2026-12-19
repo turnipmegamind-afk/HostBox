@@ -14,7 +14,7 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = 10
-        versionName = "0.6.0"
+        versionName = "0.6.1"
         buildConfigField("boolean", "TUNNEL", "true")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
