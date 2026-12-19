@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Terminal box silhouette for Android 13+ themed icons. -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M52,26h4v8h-4z M54,24m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0 M36,36h36a4,4 0,0 1,4 4v30a4,4 0,0 1,-4 4h-36a4,4 0,0 1,-4 -4v-30a4,4 0,0 1,4 -4z M40,42v18h20v-18z M43,46l5,4l-5,4z M50,55h7v2h-7z M68,42 l-5,9 h4 l-2,9 l7,-11 h-4 l2,-7z" />
+</vector>

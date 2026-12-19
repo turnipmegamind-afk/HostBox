@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
+    <path android:pathData="M26,8 h48 a18,18 0 0 1 18,18 v48 a18,18 0 0 1 -18,18 h-48 a18,18 0 0 1 -18,-18 v-48 a18,18 0 0 1 18,-18 z" android:fillColor="#1E2124" />
+    <path android:pathData="M21,3 h48 a18,18 0 0 1 18,18 v48 a18,18 0 0 1 -18,18 h-48 a18,18 0 0 1 -18,-18 v-48 a18,18 0 0 1 18,-18 z" android:fillColor="#CDEFD9" android:strokeColor="#1E2124" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M28,24 h34 a12,12 0 0 1 12,12 v14 a12,12 0 0 1 -12,12 h-18 l-12,10 v-10 h-4 a12,12 0 0 1 -12,-12 v-14 a12,12 0 0 1 12,-12 z" android:fillColor="#FFFDF8" android:strokeColor="#1E2124" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M45,24 v-7" android:strokeColor="#1E2124" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M41.5,15 a3.5,3.5 0 1 0 7.0,0 a3.5,3.5 0 1 0 -7.0,0 z" android:fillColor="#FF8A5C" android:strokeColor="#1E2124" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M32,42 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0 z" android:fillColor="#1E2124" />
+    <path android:pathData="M50,42 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0 z" android:fillColor="#1E2124" />
+    <path android:pathData="M38,51 q7,5 14,0" android:strokeColor="#1E2124" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M61,70 a9,9 0 1 0 18,0 a9,9 0 1 0 -18,0 z" android:fillColor="#22C55E" android:strokeColor="#1E2124" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M66,70 l3,3 l5,-6" android:strokeColor="#FFFDF8" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

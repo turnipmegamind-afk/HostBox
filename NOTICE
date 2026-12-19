@@ -1,0 +1,25 @@
+HostBox - third-party software
+
+Downloaded at build time and bundled in the APK:
+- proot (Termux fork), GPL-2.0-or-later  https://github.com/termux/proot
+- libtalloc, LGPL-3.0-or-later           https://talloc.samba.org
+- libandroid-shmem, BSD-3-Clause         https://github.com/termux/libandroid-shmem
+
+Linked libraries:
+- Termux terminal-view and terminal-emulator, Apache-2.0  https://github.com/termux/termux-app
+- AndroidX, Jetpack Compose, Room, DataStore, WorkManager, Apache-2.0
+- Kotlin and kotlinx.coroutines, Apache-2.0
+- Koin, Apache-2.0
+- OkHttp and Okio, Apache-2.0
+
+Bundled in the APK for the WhatsApp example bot (assets/wa-modules.zip):
+- Baileys (MIT), pino (MIT) and their dependencies; see the licence file in each package
+- libsignal (libsignal-node), GPL-3.0: distributing the APK carries GPL-3.0 obligations
+
+Installed on the user's device on request (not part of the APK):
+- Debian GNU/Linux; each package has its own licence in /usr/share/doc/*/copyright
+- cloudflared, Apache-2.0
+
+Before distributing APKs: include the full GPL-2.0, LGPL-3.0, BSD-3-Clause and Apache-2.0
+licence texts and offer the exact corresponding source of the GPL/LGPL binaries
+(versions are recorded in scripts/proot.lock). Verify each licence against upstream.

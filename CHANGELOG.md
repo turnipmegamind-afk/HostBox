@@ -1,0 +1,43 @@
+# Riwayat perubahan
+
+Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/), dan penomoran versi mengikuti
+[Semantic Versioning](https://semver.org/lang/id/).
+
+## [0.6.0] - 2026-12-19
+
+### Ditambahkan
+- Pilihan bahasa Inggris di **Pengaturan > Bahasa**. Perubahan langsung berlaku di semua layar, notifikasi, dan pesan.
+- Ilustrasi server "bangun" pada kartu **Server aktif** di Beranda.
+- Rilis otomatis: APK dan `SHA256SUMS.txt` dilampirkan ke setiap GitHub Release.
+
+### Diubah
+- Ikon aplikasi di layar utama Android kini sama dengan ikon berbingkai di dalam aplikasi.
+- Perpindahan tab lebih cepat dan halus.
+- APK dibuat sebagai varian release sehingga tampilan jauh lebih lancar.
+- Seluruh teks bahasa Indonesia dirapikan agar lebih jelas dan konsisten.
+- Waktu aktif server ditampilkan dalam format `0:00:32`.
+
+### Diperbaiki
+- Layar Bot dan Layanan tidak lagi tersendat saat dibuka.
+- Status program di menu **Alat bot** dan **Program latar** tidak lagi tampil sebagai kode mentah seperti `RUNNING`.
+
+## [0.5.0]
+- Nama HostBox, tampilan baru, panduan lengkap, dan halaman Tentang.
+
+## [0.4.2]
+- Status cloudflared, salin tautan, dan perbaikan PostgreSQL.
+
+## [0.4.1]
+- Pengelola log.
+
+## [0.4.0]
+- Hentikan dan Mulai ulang berfungsi, pilih banyak berkas, dan hapus paket.
+
+## [0.3.0]
+- Layar Berkas baru dan impor folder.
+
+## [0.2.0]
+- Tampilan untuk pemula.
+
+## [0.1.0]
+- Rilis awal.

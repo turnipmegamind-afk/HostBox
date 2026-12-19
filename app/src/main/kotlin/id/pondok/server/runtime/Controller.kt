@@ -1,0 +1,388 @@
+package id.pondok.server.runtime
+
+import id.pondok.server.tr
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import id.pondok.core.*
+import id.pondok.server.data.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Orchestrates processes. Long work is queued here and executed by LinuxRuntimeService. */
+class Controller(
+    private val context: Context,
+    private val dao: PondokDao,
+    private val paths: RuntimePaths,
+    private val engines: EngineProvider,
+    val host: ProcessHost,
+    private val secrets: SecretStore,
+) {
+    private val settings = SettingsStore(context)
+    val jobs = Channel<Pair<String, suspend () -> Unit>>(Channel.UNLIMITED)
+    val pendingJobs = AtomicInteger()
+    val message = MutableStateFlow("")
+    /** Label of the job being executed, or null when idle. */
+    val busy = MutableStateFlow<String?>(null)
+    val pairingCode = MutableStateFlow<String?>(null)
+    /** apt download or unpack progress, shown as a bar. */
+    val apt = MutableStateFlow<AptProgress.Progress?>(null)
+    val aptVerb = MutableStateFlow(tr("Memasang", "Installing"))
+    val pairingStatus = MutableStateFlow("")
+    val health = MutableStateFlow<Map<String, Health>>(emptyMap())
+    val tunnelUrl = MutableStateFlow<String?>(null)
+    private val status = ConcurrentHashMap<String, WorkerStatus>()
+    private val retryAt = ConcurrentHashMap<String, Long>()
+    private val mutex = Mutex()
+
+    fun submit(label: String, job: suspend () -> Unit) {
+        pendingJobs.incrementAndGet()
+        jobs.trySend(label to job)
+        wakeService()
+    }
+
+    fun wakeService() = ContextCompat.startForegroundService(context, Intent(context, LinuxRuntimeService::class.java))
+
+    suspend fun setWorker(id: Long, run: Boolean) {
+        dao.workerDesired(id, run)
+        status.remove("worker-$id")
+        if (!run) { host.stop("worker-$id"); dao.workerStatus(id, "STOPPED") }
+        dao.audit(AuditEvent(time = System.currentTimeMillis(), action = "worker $id ${if (run) "start" else "stop"}"))
+        wakeService()
+    }
+
+    suspend fun setService(kind: ServiceKind, run: Boolean) {
+        // nginx needs the PHP socket.
+        val kinds = if (kind == ServiceKind.NGINX && run) listOf(ServiceKind.PHP_FPM, kind) else listOf(kind)
+        for (item in kinds) {
+            if (run) check(isServiceInstalled(item)) { tr("${item.label} belum terpasang", "${item.label} is not installed") }
+            dao.save(ServiceState(item.name, run))
+            status.remove("svc-${item.name}")
+            if (!run) host.stop("svc-${item.name}")
+        }
+        wakeService()
+    }
+
+    fun isServiceInstalled(kind: ServiceKind): Boolean {
+        if (!paths.installed) return false
+        val pattern = kind.binary.split('/').filter { it.isNotEmpty() }
+        var found = listOf(paths.rootfs)
+        for (part in pattern) {
+            found = found.flatMap { dir ->
+                if ('*' !in part) listOf(java.io.File(dir, part)).filter { it.exists() }
+                else dir.listFiles().orEmpty().filter { Regex(part.replace("*", ".*")).matches(it.name) }
+            }
+        }
+        return found.isNotEmpty()
+    }
+
+    /** One supervision pass. Returns false when nothing needs the service anymore. */
+    suspend fun tick(): Boolean = mutex.withLock {
+        val config = engines.current()
+        val lan = settings.runtimeNow().lanAccess
+        val result = HashMap<String, Health>()
+        var wanted = false
+        for (state in dao.allServices()) {
+            val kind = ServiceKind.valueOf(state.kind)
+            val id = "svc-${kind.name}"
+            if (state.desired) {
+                wanted = true
+                val user = if (kind == ServiceKind.POSTGRESQL) "postgres" else null
+                supervise(id, true) { onExit -> host.start(id, config, kind.startScript(lan), user = user, onExit = onExit) }
+            }
+            val handle = host.handle(id)
+            result[kind.name] = HealthCheck.evaluate(state.desired, host.isAlive(id), kind.port == 0 && host.isAlive(id) || kind.port > 0 && portOpen(kind.port), handle?.uptime ?: 0)
+        }
+        val schedules = dao.allSchedules().filter { it.enabled }.associateBy { it.workerId }
+        val now = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
+        for (worker in dao.allWorkers()) {
+            val id = "worker-${worker.id}"
+            if (worker.desired) wanted = true
+            val awake = schedules[worker.id]?.let { ActiveWindow(it.wakeMinute, it.sleepMinute).isActive(now) } ?: true
+            if (worker.desired && awake) {
+                supervise(id, worker.autoRestart) { onExit ->
+                    val env = Validate.parseEnv(worker.environment) + botSecrets(worker.directory)
+                    host.start(id, config, worker.command, worker.directory, env, onExit = onExit)
+                }
+            } else if (host.isAlive(id)) {
+                status.remove(id)
+                host.stop(id)
+            }
+            val text = when {
+                worker.desired && !awake -> "SLEEPING"
+                else -> status[id]?.state?.name ?: "STOPPED"
+            }
+            if (text != worker.status) {
+                dao.workerStatus(worker.id, text)
+                dao.log(WorkerLog(workerId = worker.id, time = System.currentTimeMillis(), event = text))
+            }
+        }
+        health.value = result
+        wanted || host.activeCount > 0 || TerminalStore.activeCount > 0
+    }
+
+    private suspend fun supervise(id: String, autoRestart: Boolean, spawn: suspend ((Int) -> Unit) -> Unit) {
+        val machine = WorkerStateMachine(autoRestart)
+        var current = status[id] ?: WorkerStatus()
+        val handle = host.handle(id)
+        if (current.state == WorkerState.RUNNING && handle?.exitCode != null) {
+            current = machine.next(current, WorkerEvent.Exited(handle.exitCode!!, handle.uptime))
+            retryAt[id] = SystemClock.elapsedRealtime() + current.retryDelayMs
+        }
+        current = when (current.state) {
+            WorkerState.STOPPED -> if (status.containsKey(id)) current else machine.next(current, WorkerEvent.Start)
+            WorkerState.BACKOFF -> if (SystemClock.elapsedRealtime() >= (retryAt[id] ?: 0)) machine.next(current, WorkerEvent.RetryDue) else current
+            else -> current
+        }
+        if (current.state == WorkerState.STARTING) {
+            current = try {
+                if (!host.isAlive(id)) spawn { _ -> }
+                machine.next(current, WorkerEvent.Spawned)
+            } catch (e: Exception) {
+                message.value = "$id: ${e.message}"
+                WorkerStatus(WorkerState.FAILED)
+            }
+        }
+        status[id] = current
+    }
+
+    private fun botSecrets(directory: String): Map<String, String> = when (directory) {
+        "/root/bots/telegram" -> listOfNotNull(secrets.get("telegram_token")?.let { "BOT_TOKEN" to it }).toMap()
+        "/root/bots/whatsapp" -> listOfNotNull(secrets.get("wa_owner")?.let { "OWNER_NUMBER" to it }).toMap()
+        else -> emptyMap()
+    }
+
+    private fun portOpen(port: Int) = try {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 500); true }
+    } catch (e: java.io.IOException) { false }
+
+    suspend fun stopEverything(): Unit = mutex.withLock {
+        dao.allServices().forEach { dao.save(it.copy(desired = false)) }
+        dao.allWorkers().forEach { dao.workerDesired(it.id, false); dao.workerStatus(it.id, "STOPPED") }
+        status.clear()
+        host.stopAll()
+        TerminalStore.closeAll()
+        check(host.awaitAll()) { tr("Masih ada proses yang belum berhenti", "Some processes have not stopped yet") }
+        tunnelUrl.value = null
+        val engine = engines.current()
+        if (engine is ChrootRuntime) {
+            ProcessBuilder("su", "-c", ChrootCommand.unmountScript(paths.rootfs.path)).start().waitFor()
+        }
+    }
+
+    /** Runs a finite command and returns when it exits successfully. */
+    suspend fun run(id: String, script: String, cwd: String = "/root", env: Map<String, String> = emptyMap(), user: String? = null, onLine: (String) -> Unit = {}) {
+        val engine = engines.current()
+        engine.check()?.let { error(it) }
+        check(paths.installed) { tr("Debian belum terpasang", "Debian is not installed") }
+        val handle = host.start(id, engine, script, cwd, env, user, onLine)
+        while (handle.exitCode == null) kotlinx.coroutines.delay(200)
+        check(handle.exitCode == 0) { tr("Perintah gagal (kode ${handle.exitCode}). Periksa log $id.", "Command failed (code ${handle.exitCode}). Check the $id log.") }
+    }
+
+    fun installPreset(preset: Preset) = submit(tr("Memasang ${preset.title}", "Installing ${preset.title}")) { installPresetNow(preset) }
+
+    suspend fun installPresetNow(preset: Preset) {
+        var lastError: Exception? = null
+        for (attempt in 1..3) {
+            try {
+                try {
+                    run("apt", preset.installScript()) { line -> AptProgress.parse(line)?.let { apt.value = it } }
+                } finally { apt.value = null }
+                val version = StringBuilder()
+                run("dpkg-query", "dpkg-query -W -f='\${Version}' " + preset.packages.first()) { version.append(it) }
+                var kilobytes = 0L
+                runCatching { run("dpkg-query", preset.sizeScript()) { line -> line.trim().toLongOrNull()?.let { kilobytes = it } } }
+                val size = if (kilobytes > 0) " · sekitar ${kilobytes / 1024} MB" else ""
+                dao.save(PackageState(preset.name, version.toString() + size, "INSTALLED"))
+                return
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                lastError = e
+            }
+        }
+        dao.save(PackageState(preset.name, "", "FAILED"))
+        throw lastError!!
+    }
+
+    fun removePreset(preset: Preset) = submit(tr("Menghapus ${preset.title}", "Removing ${preset.title}")) {
+        aptVerb.value = tr("Menghapus", "Removing")
+        val services = when (preset) {
+            Preset.WEB -> listOf(ServiceKind.NGINX, ServiceKind.PHP_FPM)
+            Preset.MARIADB -> listOf(ServiceKind.MARIADB)
+            Preset.POSTGRESQL -> listOf(ServiceKind.POSTGRESQL)
+            Preset.SSH -> listOf(ServiceKind.SSHD)
+            else -> emptyList()
+        }
+        services.forEach { setService(it, false) }
+        try {
+            run("apt", preset.removeScript()) { line -> AptProgress.parse(line)?.let { apt.value = it } }
+        } finally { apt.value = null; aptVerb.value = tr("Memasang", "Installing") }
+        dao.save(PackageState(preset.name, "", ""))
+    }
+
+    /** Names of what is running, for the notification. */
+    suspend fun activeSummary(): String {
+        val workers = dao.allWorkers().associate { "worker-${it.id}" to it.name }
+        return host.activeIds.map { id ->
+            workers[id] ?: when {
+                id.startsWith("svc-") -> ServiceKind.valueOf(id.removePrefix("svc-")).label
+                id == "tunnel" -> "tautan publik"
+                id == "pair" -> "pairing"
+                else -> "pemasangan"
+            }
+        }.distinct().joinToString(", ")
+    }
+
+    fun npmInstall(worker: Worker) = submit(tr("Memasang komponen ${worker.name}", "Installing components for ${worker.name}")) { npmInstallNow(worker) }
+
+    /**
+     * Each attempt starts from an empty cache and one connection at a time: parallel cache
+     * renames have failed with ENOENT under proot.
+     */
+    suspend fun npmInstallNow(worker: Worker) = run(
+        "npm-${worker.id}",
+        "for i in 1 2 3; do rm -rf node_modules package-lock.json /tmp/npm-cache; " +
+            "npm install --omit=dev --no-audit --no-fund --maxsockets=1 --cache /tmp/npm-cache && exit 0; sleep 5; done; exit 1",
+        worker.directory,
+        env = mapOf("PONDOK_L2S" to "0"),
+    )
+
+    /**
+     * Requests a WhatsApp pairing code without showing a terminal. The number travels in the
+     * environment and the code is redacted from the log.
+     */
+    suspend fun startPairing(number: String) {
+        require(number.matches(Regex("\\d{10,15}"))) { tr("Masukkan nomor lengkap diawali kode negara (62), tanpa spasi", "Enter the full number starting with the country code (e.g. 62), no spaces") }
+        host.stop("pair")
+        while (host.isAlive("pair")) kotlinx.coroutines.delay(100)
+        pairingCode.value = null
+        pairingStatus.value = tr("Meminta kode…", "Requesting code…")
+        val engine = engines.current()
+        engine.check()?.let { error(it) }
+        host.start("pair", engine, "exec node index.js --pair", "/root/bots/whatsapp", mapOf("PAIR_NUMBER" to number),
+            onLine = { line ->
+                if (line.startsWith("Pairing code: ")) {
+                    pairingCode.value = line.removePrefix("Pairing code: ").trim()
+                    pairingStatus.value = tr("Masukkan kode ini di WhatsApp", "Enter this code in WhatsApp")
+                } else if (line.startsWith("PAIRED")) {
+                    pairingCode.value = null
+                    pairingStatus.value = tr("Berhasil tersambung", "Connected successfully")
+                }
+            },
+            onExit = { code ->
+                pairingCode.value = null
+                if (code != 0) pairingStatus.value = tr("Gagal atau kode kedaluwarsa. Silakan minta kode baru.", "Failed or the code expired. Please request a new code.")
+            })
+        wakeService()
+    }
+
+    /** SQL travels in the environment so it never appears in argv or logs. */
+    suspend fun sql(postgres: Boolean, database: String?, statement: String): String {
+        database?.let { require(Validate.isDatabaseName(it) || it == "postgres") { tr("Nama database tidak valid", "Invalid database name") } }
+        val output = StringBuilder()
+        val script = if (postgres) "printf '%s' \"\$PONDOK_SQL\" | psql -h /tmp -v ON_ERROR_STOP=1 -At -d ${database ?: "postgres"}"
+        else "printf '%s' \"\$PONDOK_SQL\" | mariadb --socket=/run/mysqld/mysqld.sock -N ${database.orEmpty()}"
+        try {
+            run("sql", script, env = mapOf("PONDOK_SQL" to statement), user = if (postgres) "postgres" else null) { output.appendLine(it) }
+        } catch (e: IllegalStateException) {
+            val reason = output.lines().filter { LogFilter.keep(it) && it.isNotBlank() }.takeLast(6).joinToString("\n")
+            throw IllegalStateException(Redactor.clean(reason).ifBlank { tr("Layanan database belum berjalan atau menolak akses.", "The database service isn't running or refused access.") })
+        } finally {
+            host.log("sql").delete() // query results may contain user data
+        }
+        return output.toString()
+    }
+
+    suspend fun createProject(name: String, port: Int) {
+        val lan = settings.runtimeNow().lanAccess
+        val config = Nginx.site(name, port, lan)
+        require(ServiceKind.values().none { it.port == port }) { tr("Port sudah digunakan oleh layanan bawaan", "This port is used by a built-in service") }
+        paths.guest("/var/www/$name").mkdirs()
+        val index = paths.guest("/var/www/$name/index.php")
+        if (!index.exists()) index.writeText("<?php echo 'Proyek $name aktif';\n")
+        paths.guest("/etc/nginx/pondok").mkdirs()
+        paths.guest("/etc/nginx/pondok/$name.conf").writeText(config)
+        dao.save(Project(name, port))
+        restartNginx()
+    }
+
+    suspend fun setProject(project: Project, enabled: Boolean) {
+        val file = paths.guest("/etc/nginx/pondok/${project.name}.conf")
+        if (enabled) file.writeText(Nginx.site(project.name, project.port, settings.runtimeNow().lanAccess)) else file.delete()
+        dao.save(project.copy(enabled = enabled))
+        restartNginx()
+    }
+
+    suspend fun deleteProject(project: Project, deleteFiles: Boolean) {
+        require(Validate.isName(project.name))
+        paths.guest("/etc/nginx/pondok/${project.name}.conf").delete()
+        if (deleteFiles) paths.guest("/var/www/${project.name}").deleteRecursivelySafe()
+        dao.deleteProject(project.name)
+        restartNginx()
+    }
+
+    private fun restartNginx() {
+        val id = "svc-NGINX"
+        if (host.isAlive(id)) { host.stop(id); status.remove(id) }
+    }
+
+    fun installTunnel() = submit(tr("Memasang cloudflared", "Installing cloudflared")) {
+        aptVerb.value = tr("Memasang", "Installing")
+        try {
+            run("apt", """
+                set -e
+                export DEBIAN_FRONTEND=noninteractive
+                apt-get -o APT::Status-Fd=1 update && apt-get -o APT::Status-Fd=1 install -y ca-certificates curl
+                mkdir -p /usr/share/keyrings
+                curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
+                echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' > /etc/apt/sources.list.d/cloudflared.list
+                apt-get -o APT::Status-Fd=1 update && apt-get -o APT::Status-Fd=1 install -y cloudflared
+            """.trimIndent()) { line -> AptProgress.parse(line)?.let { apt.value = it } }
+        } finally { apt.value = null }
+        recordTunnelVersion()
+    }
+
+    /** Stores "version · size" so the screen can show what is installed. */
+    suspend fun recordTunnelVersion() {
+        val out = StringBuilder()
+        run("dpkg-query", "dpkg-query -W -f='\${Version} \${Installed-Size}' cloudflared") { out.append(it) }
+        val (version, kb) = out.toString().trim().split(' ').let { it.first() to (it.getOrNull(1)?.toLongOrNull() ?: 0) }
+        dao.save(PackageState("TUNNEL", "$version" + if (kb > 0) " · sekitar ${kb / 1024} MB" else "", "INSTALLED"))
+    }
+
+    fun removeTunnel() = submit(tr("Menghapus cloudflared", "Removing cloudflared")) {
+        stopTunnel()
+        aptVerb.value = tr("Menghapus", "Removing")
+        try {
+            run("apt", "export DEBIAN_FRONTEND=noninteractive; apt-get -o APT::Status-Fd=1 remove -y cloudflared; rm -f /etc/apt/sources.list.d/cloudflared.list") { line ->
+                AptProgress.parse(line)?.let { apt.value = it }
+            }
+        } finally { apt.value = null; aptVerb.value = tr("Memasang", "Installing") }
+        dao.save(PackageState("TUNNEL", "", ""))
+    }
+
+    /** Only web project ports may be published; shells, files and databases never are. */
+    suspend fun startTunnel(port: Int, named: Boolean) {
+        val allowed = setOf(8080) + allowedProjectPorts()
+        require(named || port in allowed) { tr("Hanya port proyek web yang dapat dipublikasikan", "Only web project ports can be published") }
+        val env = if (named) mapOf("TUNNEL_TOKEN" to (secrets.get("tunnel_token") ?: error(tr("Token belum disimpan", "No token saved yet")))) else emptyMap()
+        val command = if (named) "exec cloudflared tunnel --no-autoupdate run"
+        else "exec cloudflared tunnel --no-autoupdate --url http://127.0.0.1:$port"
+        host.start("tunnel", engines.current(), command, env = env, onLine = { line -> Validate.findTunnelUrl(line)?.let { tunnelUrl.value = it } })
+        wakeService()
+    }
+
+    private suspend fun allowedProjectPorts(): Set<Int> = dao.projects().first().map { it.port }.toSet()
+
+    fun stopTunnel() { host.stop("tunnel"); tunnelUrl.value = null }
+}
