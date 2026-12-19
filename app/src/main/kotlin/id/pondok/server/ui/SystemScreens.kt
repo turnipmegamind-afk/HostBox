@@ -22,6 +22,7 @@ import id.pondok.core.Preset
 import id.pondok.core.ServiceKind
 import id.pondok.server.data.AppSettings
 import id.pondok.server.data.RuntimeConfig
+import id.pondok.server.runtime.ChrootRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -41,6 +42,11 @@ private fun deviceReport(context: Context, path: String): String {
 fun OnboardingScreen(vm: MainViewModel) = Page {
     val context = LocalContext.current
     fun finish(root: Boolean) = vm.io {
+        // Never enable root mode unless su really grants root; otherwise every command would fail.
+        if (root) ChrootRuntime(vm.paths).check()?.let { message ->
+            withContext(Dispatchers.Main) { android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show() }
+            return@io
+        }
         vm.settings.setRuntime(RuntimeConfig(rootMode = root))
         vm.settings.setApp(AppSettings(onboarded = true))
     }

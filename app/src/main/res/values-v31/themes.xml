@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ system splash: use the app's paper color instead of the default white,
+         and show the mascot without an extra backdrop. -->
+    <style name="Theme.HostBox" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/hb_paper</item>
+        <item name="android:statusBarColor">@color/hb_paper</item>
+        <item name="android:navigationBarColor">@color/hb_paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenBackground">@color/hb_paper</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+    </style>
+</resources>

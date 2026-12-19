@@ -1,6 +1,7 @@
 package id.pondok.server.ui
 
 import id.pondok.server.tr
+import id.pondok.server.runtime.ChrootRuntime
 import androidx.compose.foundation.layout.Box
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -146,7 +147,12 @@ fun SettingsScreen(vm: MainViewModel) = Page {
     }
     Section(tr("Mode root: ", "Root mode: ") + if (runtime.rootMode) tr("aktif", "on") else tr("nonaktif", "off")) {
         ConfirmButton(if (runtime.rootMode) tr("Nonaktifkan", "Turn off") else tr("Aktifkan", "Turn on"), tr("Semua proses akan dihentikan. Mode root menjalankan perintah sebagai root asli, dan berkas yang dibuat mungkin tidak dapat dikelola dalam mode tanpa root.", "All processes will be stopped. Root mode runs commands as real root, and files it creates may not be manageable in non-root mode.")) {
-            vm.controller.submit(tr("Mengganti mode", "Switching mode")) { vm.controller.stopEverything(); vm.settings.setRuntime(runtime.copy(rootMode = !runtime.rootMode)) }
+            vm.controller.submit(tr("Mengganti mode", "Switching mode")) {
+                // Only check for root when turning it on; turning it off must always work.
+                if (!runtime.rootMode) ChrootRuntime(vm.paths).check()?.let { error(it) }
+                vm.controller.stopEverything()
+                vm.settings.setRuntime(runtime.copy(rootMode = !runtime.rootMode))
+            }
         }
     }
     Text(tr("Agar server tetap stabil, nonaktifkan optimasi baterai untuk aplikasi ini di pengaturan Android.", "For a stable server, turn off battery optimization for this app in Android settings."))

@@ -174,8 +174,15 @@ class Controller(
         check(host.awaitAll()) { tr("Masih ada proses yang belum berhenti", "Some processes have not stopped yet") }
         tunnelUrl.value = null
         val engine = engines.current()
+        // Unmounting needs root. Without root there is nothing mounted by us to undo,
+        // so a failure here must not block switching the mode off.
         if (engine is ChrootRuntime) {
-            ProcessBuilder("su", "-c", ChrootCommand.unmountScript(paths.rootfs.path)).start().waitFor()
+            runCatching {
+                val process = ProcessBuilder("su", "-c", ChrootCommand.unmountScript(paths.rootfs.path))
+                    .redirectErrorStream(true).start()
+                process.inputStream.bufferedReader().readText()
+                process.waitFor()
+            }
         }
     }
 
