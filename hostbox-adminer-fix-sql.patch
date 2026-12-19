@@ -1,0 +1,95 @@
+From 99e84a5b7f5ce8964a64a4381c623f5e05e32749 Mon Sep 17 00:00:00 2001
+From: Adminer-HostBox <adminer@hostbox.local>
+Date: Sun, 20 Dec 2026 01:55:31 +0700
+Subject: [PATCH] fix(adminer): kosongkan query contoh saat pindah database
+
+---
+ CHANGELOG.md          |  6 ++++++
+ adminer/package.json  |  2 +-
+ adminer/public/app.js | 12 +++++++++++-
+ app/build.gradle.kts  |  4 ++--
+ 4 files changed, 20 insertions(+), 4 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2e37dc3..5bf492b 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,11 @@
+ # Riwayat perubahan
+ 
++## [0.6.7] - 2026-12-20
++
++### Diperbaiki
++- Adminer: query contoh di tab SQL tidak lagi tertinggal setelah pindah database, sehingga tidak tercampur dengan query baru dan memicu error seperti `relation "..." does not exist`.
++- Adminer: query contoh ikut berganti saat memilih tabel lain, dan hasil query lama dibersihkan saat pindah database. Query yang Anda ketik sendiri tidak pernah dihapus.
++
+ ## [0.6.6] - 2026-12-20
+ 
+ ### Ditambahkan
+diff --git a/adminer/package.json b/adminer/package.json
+index da9de2a..a28a3af 100644
+--- a/adminer/package.json
++++ b/adminer/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "hostbox-adminer",
+-  "version": "1.1.0",
++  "version": "1.1.1",
+   "description": "Pengelola database MariaDB & PostgreSQL untuk HostBox (PondokServer)",
+   "main": "server.js",
+   "private": true,
+diff --git a/adminer/public/app.js b/adminer/public/app.js
+index 03a948f..59e73f5 100644
+--- a/adminer/public/app.js
++++ b/adminer/public/app.js
+@@ -16,6 +16,7 @@ const state = {
+   rows: [],
+   names: [],
+   editRow: null,      // null = tambah baris baru
++  autoSql: '',        // query contoh yang diisi otomatis, bukan ketikan pengguna
+ };
+ 
+ const $ = (id) => document.getElementById(id);
+@@ -209,6 +210,12 @@ async function selectDb(db) {
+   state.db = db;
+   state.table = null;
+   sessionStorage.setItem('adm_db', db);
++  // Query contoh dan hasil dari database lama tidak berlaku lagi. Ketikan pengguna tetap dibiarkan.
++  const sql = $('sql-input');
++  if (state.autoSql && sql.value === state.autoSql) sql.value = '';
++  state.autoSql = '';
++  $('sql-results').replaceChildren();
++  showError('sql-error', '');
+   renderTableArea();
+   if (!db) return;
+   try {
+@@ -245,7 +252,10 @@ async function selectTable(t) {
+   state.dir = 'asc';
+   renderTables();
+   const sql = $('sql-input');
+-  if (!sql.value.trim()) sql.value = `SELECT * FROM ${quoteIdent(tableLabel(t))} LIMIT 20;`;
++  if (!sql.value.trim() || sql.value === state.autoSql) {
++    state.autoSql = `SELECT * FROM ${quoteIdent(tableLabel(t))} LIMIT 20;`;
++    sql.value = state.autoSql;
++  }
+   await Promise.all([loadRows(), loadStructure()]);
+ }
+ 
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 2c7059f..491917a 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -13,8 +13,8 @@ android {
+         applicationId = "id.pondok.server.lite"
+         minSdk = 24
+         targetSdk = 35
+-        versionCode = 16
+-        versionName = "0.6.6"
++        versionCode = 17
++        versionName = "0.6.7"
+         buildConfigField("boolean", "TUNNEL", "true")
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+     }
+-- 
+2.43.0
+
