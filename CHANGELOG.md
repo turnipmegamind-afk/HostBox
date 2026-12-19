@@ -1,7 +1,6 @@
 # Riwayat perubahan
 
-Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/), dan penomoran versi mengikuti
-[Semantic Versioning](https://semver.org/lang/id/).
+## [0.6.1] - 2026-12-19
 
 ## [0.6.0] - 2026-12-19
 
