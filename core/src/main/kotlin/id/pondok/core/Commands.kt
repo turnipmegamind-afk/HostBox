@@ -38,6 +38,10 @@ object ProotCommand {
         val host = guestEnv + env + mapOf(
             "PROOT_LOADER" to paths.loader,
             "PROOT_TMP_DIR" to paths.tmp,
+            // proot --sysvipc otherwise hands shared memory to libandroid-shmem, whose shmget() deadlocks when a
+            // removed key is created again. initdb does exactly that (it starts postgres --check several times),
+            // so PostgreSQL hung at "selecting default max_connections". This makes proot use its own shm table.
+            "PROOT_DONT_SHARE_LIBANDROID_SHMEM" to "1",
             "LD_LIBRARY_PATH" to paths.libraryDir,
         )
         return HostCommand(argv, host)
