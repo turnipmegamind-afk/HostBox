@@ -1,5 +1,12 @@
 # Riwayat perubahan
 
+## [0.6.2] - 2026-12-19
+
+### Diperbaiki
+- Mode root kini bisa dinonaktifkan meski akses root tidak tersedia.
+- Mode root hanya bisa diaktifkan jika akses root benar-benar diberikan.
+- Splash screen Android 12+ tidak lagi berlatar putih.
+
 ## [0.6.1] - 2026-12-19
 
 ### Update
