@@ -16,6 +16,9 @@ Bundled in the APK for the WhatsApp example bot (assets/wa-modules.zip):
 - Baileys (MIT), pino (MIT) and their dependencies; see the licence file in each package
 - libsignal (libsignal-node), GPL-3.0: distributing the APK carries GPL-3.0 obligations
 
+Bundled in the APK for Adminer (assets/adminer.zip):
+- mysql2 (MIT), pg (MIT) and their dependencies (MIT, except long: Apache-2.0); see the licence file in each package
+
 Installed on the user's device on request (not part of the APK):
 - Debian GNU/Linux; each package has its own licence in /usr/share/doc/*/copyright
 - cloudflared, Apache-2.0

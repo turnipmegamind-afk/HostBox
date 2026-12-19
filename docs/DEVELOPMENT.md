@@ -41,6 +41,22 @@ Instrumentation test: `sh gradlew connectedDebugAndroidTest` (perlu perangkat/em
 tautan sekali pakai `#engine=..&t=..&s=..` (HMAC-SHA256 dengan kunci `adminer_key` di SecretStore, berlaku
 2 menit); Adminer lalu masuk lewat socket memakai `/root/.my.cnf` (MariaDB) atau user `postgres` (PostgreSQL).
 
+Adminer juga bisa dijalankan tanpa aplikasi untuk pengembangan (Node.js 18+):
+
+```sh
+cd adminer && npm install && npm start   # http://127.0.0.1:8088, hanya login manual
+```
+
+| Variabel | Bawaan | Fungsi |
+|---|---|---|
+| `HOST` / `PORT` | `127.0.0.1` / `8088` | Alamat server |
+| `ADMINER_KEY` | kosong | Kunci tiket masuk dari aplikasi; kosong = masuk otomatis mati |
+| `ADMINER_MYCNF` | `/root/.my.cnf` | Kredensial MariaDB untuk masuk otomatis |
+| `ADMINER_MARIADB_SOCKET` | `/run/mysqld/mysqld.sock` | Socket MariaDB |
+| `ADMINER_PG_SOCKET` | `/tmp` | Folder socket PostgreSQL |
+
+Pada login manual, host yang diawali `/` dianggap sebagai socket Unix.
+
 `scripts/fetch-proot.py` mengambil proot dari repositori Termux dan memeriksa SHA-256.
 Setelah run pertama, simpan `scripts/proot.lock` ke repositori agar versinya terkunci
 (di GitHub Actions, berkas ini hanya terkunci bila Anda mengunggahnya).

@@ -8,6 +8,10 @@
 - Adminer beserta komponennya ikut di dalam APK, jadi tidak perlu `npm install` di HP.
 - Panduan Database menjelaskan cara memakai Adminer.
 
+### Diubah
+- Dokumentasi Adminer dipindahkan ke README utama (bagian "Mengelola database dengan Adminer"); `adminer/README.md` dihapus.
+- NOTICE mencantumkan lisensi mysql2, pg, dan dependensinya yang ikut di dalam APK.
+
 ### Keamanan
 - Tautan masuk dari aplikasi hanya berlaku 2 menit dan sekali pakai, ditandatangani dengan kunci rahasia yang disimpan di Keystore.
 - Adminer selalu hanya mendengarkan `127.0.0.1`, meski Akses jaringan lokal aktif, dan port 8088 tidak bisa dipakai proyek web.
