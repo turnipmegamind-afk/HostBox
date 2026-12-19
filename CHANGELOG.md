@@ -1,5 +1,17 @@
 # Riwayat perubahan
 
+## [0.6.4] - 2026-12-19
+
+### Diperbaiki
+- PostgreSQL tidak lagi macet saat pertama kali dinyalakan (initdb berhenti di "selecting default max_connections").
+- Log layanan kini mencatat kode berhenti setiap kali program mati.
+
+## [0.6.4] - 2026-12-19
+
+### Diperbaiki
+- PostgreSQL tidak lagi macet saat pertama kali dinyalakan (initdb berhenti di "selecting default max_connections").
+- Log layanan kini mencatat kode berhenti setiap kali program mati.
+
 ## [0.6.3] - 2026-12-19
 
 ### Ditambahkan
