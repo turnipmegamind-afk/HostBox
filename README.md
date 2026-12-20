@@ -30,13 +30,11 @@ yang berjalan lewat proot, jadi Anda tidak perlu root. Semua langkah dibuat deng
 bisa menyiapkan bot atau website dalam beberapa menit. Bagi yang sudah terbiasa dengan server, terminal, pengelola
 berkas, database, dan SSH juga tersedia.
 
-<!-- Tambahkan tangkapan layar ke docs/screenshots/, lalu hapus tanda komentar di bawah ini.
 <p align="center">
   <img src="docs/screenshots/beranda.jpg" width="230" />
   <img src="docs/screenshots/bot.jpg" width="230" />
   <img src="docs/screenshots/lainnya.jpg" width="230" />
 </p>
--->
 
 ## Fitur
 
