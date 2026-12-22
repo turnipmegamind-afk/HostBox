@@ -178,8 +178,8 @@ fun PondokRoot(vm: MainViewModel = koinViewModel()) {
                 popEnterTransition = { popEnter() }, popExitTransition = { popExit() },
             ) {
                 composable(Route.DASHBOARD.name) { HomeScreen(vm, open) }
-                composable(Route.BOT_WA.name) { BotScreen(vm, "whatsapp") }
-                composable(Route.BOT_TG.name) { BotScreen(vm, "telegram") }
+                composable(Route.BOT_WA.name) { BotScreen(vm, "whatsapp", open) }
+                composable(Route.BOT_TG.name) { BotScreen(vm, "telegram", open) }
                 composable(Route.WEB.name) { WebScreen(vm, open) }
                 composable(Route.MORE.name) { MoreScreen(BuildConfig.TUNNEL, open) }
                 fun detail(route: Route, content: @Composable () -> Unit) =

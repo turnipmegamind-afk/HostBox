@@ -267,7 +267,9 @@ fun HomeScreen(vm: MainViewModel, open: (Route) -> Unit) = Page {
 
 @Composable
 private fun BotCard(workers: List<id.pondok.server.data.Worker>, type: String, title: String, subtitle: String, art: Int, onClick: () -> Unit) {
-    val worker = workers.firstOrNull { it.directory == "/root/bots/$type" }
+    val profileId = if (type == "whatsapp") UiPrefs.waProfileId else UiPrefs.tgProfileId
+    val worker = workers.firstOrNull { it.id == profileId && it.directory.startsWith("/root/scripts/") }
+        ?: workers.firstOrNull { it.directory == "/root/bots/$type" }
     val (chip, color) = when (worker?.status) {
         "RUNNING", "STARTING" -> tr("AKTIF", "ON") to Hb.Green
         "SLEEPING" -> tr("JEDA", "PAUSED") to Hb.Amber

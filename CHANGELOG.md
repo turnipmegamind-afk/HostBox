@@ -1,5 +1,20 @@
 # Riwayat perubahan
 
+## [0.7.1] - 2026-12-22
+
+### Ditambahkan
+- **Pilihan bot di halaman Bot WhatsApp / Telegram**: pilih bot bawaan HostBox atau salah satu
+  script yang sudah diimpor sebagai bot. Script yang dipilih tampil juga di kartu Beranda.
+- **Pairing tanpa terminal untuk script**: pada halaman Bot WhatsApp, script yang dipilih bisa
+  dipasangkan langsung dengan nomor bot; kode pairing muncul di layar seperti bot bawaan.
+  Script yang sudah pernah dipasangkan lewat terminal langsung terdeteksi tersambung, jadi cukup
+  menyalakan sakelar Aktifkan.
+- Token Telegram yang tersimpan ikut dikirim ke script terpilih sebagai variabel `BOT_TOKEN`.
+
+### Diperbaiki
+- Menyalakan bot menghentikan proses pairing yang masih berjalan, sehingga tidak ada dua bot
+  memakai sesi yang sama.
+
 ## [0.7.0] - 2026-12-22
 
 ### Ditambahkan

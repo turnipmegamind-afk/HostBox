@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import id.pondok.core.*
+import id.pondok.server.UiPrefs
 import id.pondok.server.data.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,8 @@ class Controller(
     /** Label of the job being executed, or null when idle. */
     val busy = MutableStateFlow<String?>(null)
     val pairingCode = MutableStateFlow<String?>(null)
+    /** True once the current pairing attempt has connected; used to tell a clean stop from a failure. */
+    val pairingSuccess = MutableStateFlow(false)
     /** apt download or unpack progress, shown as a bar. */
     val apt = MutableStateFlow<AptProgress.Progress?>(null)
     val aptVerb = MutableStateFlow(tr("Memasang", "Installing"))
@@ -56,6 +59,9 @@ class Controller(
         dao.workerDesired(id, run)
         status.remove("worker-$id")
         if (!run) { host.stop("worker-$id"); dao.workerStatus(id, "STOPPED") }
+        // A bot that was just paired is still running as the pairing process; stop it so the
+        // worker takes over instead of two copies sharing one session.
+        if (run && host.isAlive("pair")) host.stop("pair")
         dao.audit(AuditEvent(time = System.currentTimeMillis(), action = "worker $id ${if (run) "start" else "stop"}"))
         wakeService()
     }
@@ -110,7 +116,7 @@ class Controller(
             val awake = schedules[worker.id]?.let { ActiveWindow(it.wakeMinute, it.sleepMinute).isActive(now) } ?: true
             if (worker.desired && awake) {
                 supervise(id, worker.autoRestart) { onExit ->
-                    val env = Validate.parseEnv(worker.environment) + botSecrets(worker.directory)
+                    val env = Validate.parseEnv(worker.environment) + botSecrets(worker)
                     host.start(id, config, worker.command, worker.directory, env, onExit = onExit)
                 }
             } else if (host.isAlive(id)) {
@@ -155,10 +161,12 @@ class Controller(
         status[id] = current
     }
 
-    private fun botSecrets(directory: String): Map<String, String> = when (directory) {
-        "/root/bots/telegram" -> listOfNotNull(secrets.get("telegram_token")?.let { "BOT_TOKEN" to it }).toMap()
-        "/root/bots/whatsapp" -> listOfNotNull(secrets.get("wa_owner")?.let { "OWNER_NUMBER" to it }).toMap()
-        ScriptManager.ADMINER_DIR -> mapOf("ADMINER_KEY" to adminerKey())
+    private fun botSecrets(worker: Worker): Map<String, String> = when {
+        worker.directory == "/root/bots/telegram" || worker.id == UiPrefs.tgProfileId ->
+            listOfNotNull(secrets.get("telegram_token")?.let { "BOT_TOKEN" to it }).toMap()
+        worker.directory == "/root/bots/whatsapp" ->
+            listOfNotNull(secrets.get("wa_owner")?.let { "OWNER_NUMBER" to it }).toMap()
+        worker.directory == ScriptManager.ADMINER_DIR -> mapOf("ADMINER_KEY" to adminerKey())
         else -> emptyMap()
     }
 
@@ -289,9 +297,9 @@ class Controller(
      */
     suspend fun startPairing(number: String) {
         require(number.matches(Regex("\\d{10,15}"))) { tr("Masukkan nomor lengkap diawali kode negara (62), tanpa spasi", "Enter the full number starting with the country code (e.g. 62), no spaces") }
-        host.stop("pair")
-        while (host.isAlive("pair")) kotlinx.coroutines.delay(100)
+        stopPair()
         pairingCode.value = null
+        pairingSuccess.value = false
         pairingStatus.value = tr("Meminta kode…", "Requesting code…")
         val engine = engines.current()
         engine.check()?.let { error(it) }
@@ -301,16 +309,60 @@ class Controller(
                     pairingCode.value = line.removePrefix("Pairing code: ").trim()
                     pairingStatus.value = tr("Masukkan kode ini di WhatsApp", "Enter this code in WhatsApp")
                 } else if (line.startsWith("PAIRED")) {
+                    pairingSuccess.value = true
                     pairingCode.value = null
                     pairingStatus.value = tr("Berhasil tersambung", "Connected successfully")
                 }
             },
             onExit = { code ->
                 pairingCode.value = null
-                if (code != 0) pairingStatus.value = tr("Gagal atau kode kedaluwarsa. Silakan minta kode baru.", "Failed or the code expired. Please request a new code.")
+                if (code != 0 && !pairingSuccess.value) pairingStatus.value = tr("Gagal atau kode kedaluwarsa. Silakan minta kode baru.", "Failed or the code expired. Please request a new code.")
             })
         wakeService()
     }
+
+    /**
+     * Pairs an imported script without a terminal: its command runs with the number already on
+     * stdin, and the pairing code it prints is picked up from the output. Scripts that were
+     * paired earlier keep their session folder, so this is only needed the first time.
+     */
+    suspend fun startProfilePairing(worker: Worker, number: String) {
+        require(number.matches(Regex("\\d{10,15}"))) { tr("Masukkan nomor lengkap diawali kode negara (62), tanpa spasi", "Enter the full number starting with the country code (e.g. 62), no spaces") }
+        stopPair()
+        pairingCode.value = null
+        pairingSuccess.value = false
+        pairingStatus.value = tr("Meminta kode…", "Requesting code…")
+        val engine = engines.current()
+        engine.check()?.let { error(it) }
+        val env = Validate.parseEnv(worker.environment) + botSecrets(worker) + ("PAIR_NUMBER" to number)
+        // The number is piped to stdin so scripts that ask for it with readline work without a TTY.
+        val command = "printf '%s\\n' \"\$PAIR_NUMBER\" | " + worker.command
+        host.start("pair", engine, command, worker.directory, env,
+            onLine = { line ->
+                val code = pairingCodePattern.find(line)?.groupValues?.getOrNull(1)
+                if (code != null) {
+                    pairingCode.value = code.uppercase()
+                    pairingStatus.value = tr("Masukkan kode ini di WhatsApp", "Enter this code in WhatsApp")
+                } else if (pairedPattern.containsMatchIn(line)) {
+                    pairingSuccess.value = true
+                    pairingCode.value = null
+                    pairingStatus.value = tr("Berhasil tersambung", "Connected successfully")
+                }
+            },
+            onExit = { code ->
+                pairingCode.value = null
+                if (code != 0 && !pairingSuccess.value) pairingStatus.value = tr("Gagal atau kode kedaluwarsa. Silakan minta kode baru.", "Failed or the code expired. Please request a new code.")
+            })
+        wakeService()
+    }
+
+    /** Stops the pairing process (built-in or profile) and waits for it to be gone. */
+    suspend fun stopPair() {
+        host.stop("pair")
+    }
+
+    private val pairingCodePattern = Regex("(?i)(?:pairing\\s*code|kode\\s*pairing)\\s*[:=]?\\s*([A-Za-z0-9][A-Za-z0-9-]{3,})")
+    private val pairedPattern = Regex("(?i)(bot terhubung|berhasil tersambung|\\bpaired\\b|connection open)")
 
     /** SQL travels in the environment so it never appears in argv or logs. */
     suspend fun sql(postgres: Boolean, database: String?, statement: String): String {

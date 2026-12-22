@@ -29,6 +29,11 @@ object UiPrefs {
     /** Worker shown with a quick start/stop switch on the home screen; 0 means none. */
     var defaultWorkerId by mutableLongStateOf(0L)
         private set
+    /** Imported script used as the WhatsApp / Telegram bot; 0 means the built-in bot. */
+    var waProfileId by mutableLongStateOf(0L)
+        private set
+    var tgProfileId by mutableLongStateOf(0L)
+        private set
     /** Whether the phone itself is in dark mode; refreshed by MainActivity. */
     var systemDark by mutableStateOf(false)
 
@@ -45,6 +50,8 @@ object UiPrefs {
         terminalPreset = prefs.getString("terminal_preset", "auto") ?: "auto"
         terminalFontSize = prefs.getInt("terminal_font_size", 12).coerceIn(MIN_FONT, MAX_FONT)
         defaultWorkerId = prefs.getLong("default_worker", 0L)
+        waProfileId = prefs.getLong("bot_profile_wa", 0L)
+        tgProfileId = prefs.getLong("bot_profile_tg", 0L)
         updateSystemDark(context)
     }
 
@@ -70,6 +77,13 @@ object UiPrefs {
     fun setDefaultWorker(context: Context, workerId: Long) {
         defaultWorkerId = workerId
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("default_worker", workerId).apply()
+    }
+
+    /** [whatsapp] picks which preference to update; 0 selects the built-in bot. */
+    fun setBotProfile(context: Context, whatsapp: Boolean, workerId: Long) {
+        if (whatsapp) waProfileId = workerId else tgProfileId = workerId
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(if (whatsapp) "bot_profile_wa" else "bot_profile_tg", workerId).apply()
     }
 
     const val MIN_FONT = 8

@@ -30,12 +30,16 @@ private val topicsId: List<Pair<String, String>> = listOf(
     "Bot WhatsApp" to """
         Bot bawaan dengan fitur menu, ping, catatan, pengingat, sambutan anggota baru, anti-tautan, dan kick (khusus admin grup). Tidak tersedia fitur kirim massal.
 
-        Langkah: (1) Siapkan bot. (2) Masukkan nomor yang akan digunakan sebagai bot, ketuk Minta kode, lalu di WhatsApp nomor bot buka Setelan > Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon, dan masukkan kodenya. (3) Aktifkan bot, lalu kirim !menu dari nomor lain.
+        Anda juga dapat memakai script bot hasil impor: pilih namanya di bagian "Bot yang dipakai" pada halaman ini. Langkah: (1) Siapkan bot. (2) Masukkan nomor yang akan digunakan sebagai bot, ketuk Minta kode, lalu di WhatsApp nomor bot buka Setelan > Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon, dan masukkan kodenya. (3) Aktifkan bot, lalu kirim !menu dari nomor lain.
+
+        Script yang sudah pernah dipasangkan lewat terminal langsung terdeteksi tersambung, jadi cukup nyalakan sakelar Aktifkan.
 
         Penting: bot ini menggunakan pustaka tidak resmi. Penggunaannya melanggar ketentuan WhatsApp dan nomor dapat diblokir. Gunakan nomor cadangan, bukan nomor utama.
     """,
     "Bot Telegram" to """
         Bot dengan fitur menu, catatan, pengingat, katalog sederhana, dan status. Menggunakan API resmi Telegram.
+
+        Anda juga dapat memakai script bot hasil impor: pilih namanya di bagian "Bot yang dipakai" pada halaman ini. Token yang Anda simpan dikirim ke script sebagai variabel BOT_TOKEN.
 
         Langkah: buka @BotFather di Telegram, kirim /newbot, salin token, tempel di HostBox, lalu ketuk Simpan token. Token disimpan terenkripsi di HP dan tidak pernah ditulis ke log. Aktifkan bot, lalu kirim /menu ke bot Anda.
     """,
@@ -91,7 +95,7 @@ private val topicsId: List<Pair<String, String>> = listOf(
 
         Memperbarui dengan nama yang sama hanya mengganti kode, sementara sesi dan data tetap dipertahankan. Instalasi bersih akan menghapus semuanya terlebih dahulu.
 
-        Bot yang memerlukan pairing dijalankan terlebih dahulu melalui tombol Jalankan di terminal. Setelah tersambung, hentikan lalu jalankan kembali dengan tombol Jalankan. Impor hanya script yang Anda percayai, karena script memiliki akses penuh ke isi sistem Linux.
+        Bot yang memerlukan pairing cukup dipilih di halaman Bot WhatsApp sebagai "Bot yang dipakai", lalu pairing dilakukan dari halaman itu tanpa terminal. Jika sudah pernah dipasangkan lewat tombol Jalankan di terminal, sesinya terdeteksi otomatis dan tinggal diaktifkan. Impor hanya script yang Anda percayai, karena script memiliki akses penuh ke isi sistem Linux.
 
         Tekan Jadikan utama agar script tampil di Beranda dengan tombol cepat aktif/nonaktif tanpa membuka menu ini. Tekan lagi untuk melepasnya.
     """,
@@ -154,12 +158,16 @@ private val topicsEn: List<Pair<String, String>> = listOf(
     "WhatsApp bot" to """
         A built-in bot with a menu, ping, notes, reminders, welcome messages for new members, anti-link, and kick (group admins only). There is no bulk messaging.
 
-        Steps: (1) Set up the bot. (2) Enter the number the bot will use, tap Get code, then in WhatsApp on that number open Settings > Linked devices > Link a device > Link with phone number instead, and enter the code. (3) Turn the bot on, then send !menu from another number.
+        You can also use an imported bot script: pick its name under "Bot to use" on this page. Steps: (1) Set up the bot. (2) Enter the number the bot will use, tap Get code, then in WhatsApp on that number open Settings > Linked devices > Link a device > Link with phone number instead, and enter the code. (3) Turn the bot on, then send !menu from another number.
+
+        A script you already paired from the terminal is detected as connected, so you only need to flip the Turn on switch.
 
         Important: this bot uses an unofficial library. That breaks WhatsApp's terms and the number may be banned. Use a spare number, not your main one.
     """,
     "Telegram bot" to """
         A bot with a menu, notes, reminders, a simple catalog, and status. It uses Telegram's official API.
+
+        You can also use an imported bot script: pick its name under "Bot to use" on this page. The saved token is passed to the script as the BOT_TOKEN variable.
 
         Steps: open @BotFather in Telegram, send /newbot, copy the token, paste it into HostBox, and tap Save token. The token is stored encrypted on the phone and never written to logs. Turn the bot on, then send /menu to your bot.
     """,
@@ -215,7 +223,7 @@ private val topicsEn: List<Pair<String, String>> = listOf(
 
         Updating under the same name replaces only the code; sessions and data are kept. Clean install deletes everything first.
 
-        Bots that need pairing are first run with Run in terminal. Once connected, stop it and start it again with Start. Only import scripts you trust: a script has full access to the Linux system.
+        Bots that need pairing just need to be picked as "Bot to use" on the WhatsApp bot page; pairing happens there without a terminal. If you already paired it with Run in terminal, the session is detected automatically and you only need to turn it on. Only import scripts you trust: a script has full access to the Linux system.
 
         Tap Make featured to put the script on the Home screen with a quick on/off switch, without opening this menu. Tap it again to unfeature it.
     """,

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -15,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -25,6 +27,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.pondok.core.Preset
 import id.pondok.core.ServiceKind
 import id.pondok.server.R
+import id.pondok.server.UiPrefs
+import id.pondok.server.data.Worker
+import id.pondok.server.runtime.TerminalStore
 import id.pondok.server.runtime.deleteRecursivelySafe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -73,6 +78,34 @@ private fun setUpBot(vm: MainViewModel, type: String) = vm.controller.submit(tr(
     }
 }
 
+/** Prepares an imported bot script: Debian, Node.js, and its npm dependencies if it has any. */
+private fun setUpProfile(vm: MainViewModel, worker: Worker) = vm.controller.submit(tr("Menyiapkan ${worker.name}", "Setting up ${worker.name}")) {
+    ensureDebian(vm)
+    if (!vm.paths.guest("/usr/bin/npm").exists()) vm.controller.installPresetNow(Preset.NODE)
+    val dir = worker.directory
+    if (vm.paths.guest("$dir/package.json").exists() && !vm.paths.guest("$dir/node_modules").exists()) {
+        vm.controller.npmInstallNow(worker)
+    }
+}
+
+/** True when the script already has a WhatsApp session on disk (e.g. paired earlier from the terminal). */
+private fun profileHasSession(vm: MainViewModel, dir: String): Boolean = listOf("sesi", "session").any { name ->
+    runCatching { "\"account\"" in vm.paths.guest("$dir/$name/creds.json").readText() }.getOrDefault(false)
+}
+
+/** Switches which bot the page works with; stops whatever the previous bot was doing. */
+private fun pickProfile(vm: MainViewModel, context: android.content.Context, whatsapp: Boolean, old: Worker?, id: Long) {
+    UiPrefs.setBotProfile(context, whatsapp, id)
+    vm.io {
+        vm.controller.stopPair()
+        vm.controller.pairingStatus.value = ""
+        old?.let { w ->
+            if (w.directory.startsWith("/root/scripts/")) TerminalStore.close("script-${w.name}")
+            if (w.desired) vm.controller.setWorker(w.id, false)
+        }
+    }
+}
+
 /** Progress of the running job in plain words. Technical output stays in the Log screen. */
 @Composable
 fun BusyPanel(vm: MainViewModel) {
@@ -100,14 +133,35 @@ fun BusyPanel(vm: MainViewModel) {
 }
 
 @Composable
-fun BotScreen(vm: MainViewModel, type: String) = Page {
+fun BotScreen(vm: MainViewModel, type: String, open: (Route) -> Unit) = Page {
     val whatsapp = type == "whatsapp"
     val workers by vm.workers.collectAsStateWithLifecycle()
     val busy by vm.controller.busy.collectAsStateWithLifecycle()
     val code by vm.controller.pairingCode.collectAsStateWithLifecycle()
     val pairingStatus by vm.controller.pairingStatus.collectAsStateWithLifecycle()
+    val pairingSuccess by vm.controller.pairingSuccess.collectAsStateWithLifecycle()
     val ready by rememberReadiness(vm)
-    val worker = workers.firstOrNull { it.directory == "/root/bots/$type" }
+    val context = LocalContext.current
+    val scripts = workers.filter { it.directory.startsWith("/root/scripts/") }
+    val profileId = if (whatsapp) UiPrefs.waProfileId else UiPrefs.tgProfileId
+    val profile = scripts.firstOrNull { it.id == profileId }
+    val builtin = workers.firstOrNull { it.directory == "/root/bots/$type" }
+    val worker = profile ?: builtin
+    val isProfile = profile != null
+    val profileFiles by rememberPolled(vm, "profile-ready-${profile?.id ?: 0}", false, 1500) {
+        profile != null && vm.paths.installed && runCatching { vm.paths.guest(profile.directory).exists() }.getOrDefault(false)
+    }
+    val profilePaired by rememberPolled(vm, "profile-paired-${profile?.id ?: 0}", false, 1500) {
+        profile != null && profileHasSession(vm, profile.directory)
+    }
+    val profileEnvToken by rememberPolled(vm, "profile-tg-token-${profile?.id ?: 0}", false, 1500) {
+        profile != null && runCatching { "BOT_TOKEN" in vm.paths.guest("${profile.directory}/.env").readText() }.getOrDefault(false)
+    }
+    val pairAlive by rememberPolled(vm, "pair-alive", false, 1000) { vm.controller.host.isAlive("pair") }
+    // A profile script keeps running after pairing, so stop the pairing process once it connects.
+    LaunchedEffect(pairingSuccess, pairAlive, isProfile, profile?.id) {
+        if (isProfile && pairingSuccess && pairAlive) vm.io { vm.controller.stopPair() }
+    }
     val secretName = if (whatsapp) "wa_owner" else "telegram_token"
     var secret by remember { mutableStateOf("") }
     // Reading the Keystore can take a while, so it never runs on the main thread (it made the tab switch stutter).
@@ -120,31 +174,49 @@ fun BotScreen(vm: MainViewModel, type: String) = Page {
     var agreed by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
 
-    val installed = worker != null && if (whatsapp) ready.waCode else ready.tgCode
-    val connected = installed && if (whatsapp) ready.waPaired else hasSecret
+    val installed = if (isProfile) ready.node && profileFiles else worker != null && if (whatsapp) ready.waCode else ready.tgCode
+    val connected = if (whatsapp) (if (isProfile) profilePaired else installed && ready.waPaired)
+        else (if (isProfile) profileEnvToken || hasSecret else installed && hasSecret)
 
     Heading(if (whatsapp) tr("Bot WhatsApp", "WhatsApp bot") else tr("Bot Telegram", "Telegram bot"), tr("Ikuti tiga langkah berikut. Cukup dilakukan satu kali.", "Follow these three steps. You only need to do this once."),
         if (whatsapp) R.drawable.ill_bot_chat else R.drawable.ill_bot_plane)
     BusyPanel(vm)
 
+    Panel {
+        Text(tr("Bot yang dipakai", "Bot to use"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(tr("Pilih bot bawaan HostBox atau script yang sudah Anda impor.", "Choose the built-in HostBox bot or a script you imported."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Buttons {
+            FilterChip(!isProfile, { pickProfile(vm, context, whatsapp, worker, 0L) }, { Text(tr("Bawaan HostBox", "HostBox built-in")) })
+            scripts.forEach { s ->
+                FilterChip(profile?.id == s.id, { pickProfile(vm, context, whatsapp, worker, s.id) }, { Text(s.name) })
+            }
+        }
+        if (scripts.isEmpty()) TextButton({ open(Route.SCRIPTS) }) { Text(tr("Impor script bot", "Import a bot script")) }
+    }
+
     Step(1, tr("Siapkan bot", "Set up the bot"), done = installed, active = !installed) {
-        Text(tr("Semua komponen yang diperlukan akan dipasang secara otomatis.", "Everything required is installed automatically."))
+        Text(if (isProfile) tr("Node.js dan dependensi script akan dipasang secara otomatis.", "Node.js and the script's dependencies are installed automatically.") else tr("Semua komponen yang diperlukan akan dipasang secara otomatis.", "Everything required is installed automatically."))
         if (whatsapp) Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(agreed, { agreed = it })
             Text(tr("Saya memahami bahwa bot ini tidak resmi dan nomornya dapat diblokir oleh WhatsApp. Saya akan menggunakan nomor cadangan.", "I understand this bot is unofficial and WhatsApp may ban its number. I will use a spare number."))
         }
-        BigButton(if (worker == null) tr("Siapkan sekarang", "Set up now") else tr("Coba pasang ulang", "Try installing again"), enabled = busy == null && (agreed || !whatsapp)) { setUpBot(vm, type) }
+        BigButton(if (installed) tr("Coba pasang ulang", "Try installing again") else tr("Siapkan sekarang", "Set up now"), enabled = busy == null && (agreed || !whatsapp)) {
+            if (isProfile) setUpProfile(vm, profile!!) else setUpBot(vm, type)
+        }
     }
 
     Step(2, if (whatsapp) tr("Hubungkan WhatsApp", "Connect WhatsApp") else tr("Masukkan token", "Enter the token"), done = connected, active = installed && !connected) {
         if (whatsapp) {
-            Text(tr("Masukkan nomor yang akan digunakan sebagai bot.", "Enter the number the bot will use."))
+            Text(if (isProfile) tr("Masukkan nomor untuk bot \"${profile!!.name}\". Kode pairing akan muncul di sini.", "Enter the number for the \"${profile!!.name}\" bot. The pairing code will appear here.") else tr("Masukkan nomor yang akan digunakan sebagai bot.", "Enter the number the bot will use."))
             OutlinedTextField(number, { number = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text(tr("Nomor bot, contoh: 62812...", "Bot number, e.g. 62812...")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
             BigButton(if (code == null) tr("Minta kode", "Get code") else tr("Minta kode baru", "Get a new code"), enabled = number.length >= 10) {
                 vm.io {
-                    worker?.let { vm.controller.setWorker(it.id, false) }
-                    vm.controller.startPairing(number)
+                    worker?.let { w ->
+                        vm.controller.setWorker(w.id, false)
+                        if (isProfile) TerminalStore.close("script-${w.name}")
+                    }
+                    if (isProfile) worker?.let { vm.controller.startProfilePairing(it, number) } else vm.controller.startPairing(number)
                 }
             }
             code?.let {
@@ -159,6 +231,7 @@ fun BotScreen(vm: MainViewModel, type: String) = Page {
             BigButton(tr("Simpan token", "Save token"), enabled = secret.isNotBlank()) {
                 vm.secrets.put(secretName, secret.trim()); secret = ""; secretState.value = true
             }
+            if (isProfile) Text(tr("Token yang disimpan juga dikirim ke script ini sebagai variabel BOT_TOKEN.", "The saved token is also passed to this script as the BOT_TOKEN variable."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
@@ -169,30 +242,47 @@ fun BotScreen(vm: MainViewModel, type: String) = Page {
                 Text(friendlyStatus(status), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 Text(if (whatsapp) tr("Kirim !menu ke nomor bot untuk mencobanya.", "Send !menu to the bot's number to try it.") else tr("Kirim /menu ke bot Anda untuk mencobanya.", "Send /menu to your bot to try it."))
             }
-            var on by remember(worker?.desired) { mutableStateOf(worker?.desired == true) }
-            Switch(on, { value -> on = value; worker?.let { w -> vm.io { vm.controller.setWorker(w.id, value) } } })
+            var on by remember(worker?.id, worker?.desired) { mutableStateOf(worker?.desired == true) }
+            Switch(on, { value ->
+                on = value
+                worker?.let { w ->
+                    vm.io {
+                        if (isProfile) {
+                            vm.controller.stopPair()
+                            TerminalStore.close("script-${w.name}")
+                        }
+                        vm.controller.setWorker(w.id, value)
+                    }
+                }
+            })
         }
     }
 
     if (worker != null) {
         TextButton({ details = !details }) { Text(if (details) tr("Sembunyikan bantuan", "Hide help") else tr("Mengalami kendala?", "Having trouble?")) }
         if (details) Panel {
-            if (whatsapp) {
+            if (whatsapp && !isProfile) {
                 Text(tr("Nomor pemilik (untuk perintah !owner, opsional)", "Owner number (for the !owner command, optional)"))
                 OutlinedTextField(secret, { secret = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text(if (hasSecret) tr("Sudah tersimpan", "Saved") else "62812...") })
                 TextButton({ vm.secrets.put(secretName, secret); secret = ""; secretState.value = true }, enabled = secret.length >= 10) { Text(tr("Simpan", "Save")) }
-            } else TextButton({ vm.secrets.remove(secretName); secretState.value = false }) { Text(tr("Ganti token", "Change token")) }
-            OutlinedButton({ setUpBot(vm, type) }, enabled = busy == null) { Text(tr("Pasang ulang komponen", "Reinstall components")) }
+            } else if (!whatsapp) TextButton({ vm.secrets.remove(secretName); secretState.value = false }) { Text(tr("Ganti token", "Change token")) }
+            OutlinedButton({ if (isProfile) setUpProfile(vm, profile!!) else setUpBot(vm, type) }, enabled = busy == null) { Text(tr("Pasang ulang komponen", "Reinstall components")) }
             if (whatsapp) ConfirmButton(tr("Putuskan sambungan WhatsApp", "Disconnect WhatsApp"), tr("Sesi akan dihapus dan Anda perlu menautkan ulang perangkat.", "The session will be deleted and you will need to link the device again.")) {
                 vm.io {
                     vm.controller.setWorker(worker.id, false)
-                    vm.paths.guest("/root/bots/whatsapp/session").deleteRecursivelySafe()
+                    vm.controller.stopPair()
+                    if (isProfile) listOf("sesi", "session").forEach { vm.paths.guest("${profile!!.directory}/$it").deleteRecursivelySafe() }
+                    else vm.paths.guest("/root/bots/whatsapp/session").deleteRecursivelySafe()
                     vm.controller.pairingStatus.value = ""
                 }
             }
             Text(tr("Catatan teknis", "Technical log"), fontWeight = FontWeight.SemiBold)
             LogView(vm.controller.host, "worker-${worker.id}")
+            if (isProfile) {
+                Text(tr("Log pairing", "Pairing log"), fontWeight = FontWeight.SemiBold)
+                LogView(vm.controller.host, "pair")
+            }
         }
     }
 }
