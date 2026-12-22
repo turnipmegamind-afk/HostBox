@@ -4,10 +4,12 @@ import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /** Keeps PTY sessions alive independently of the Activity. Screen content is never logged. */
 object TerminalStore {
-    private val sessions = LinkedHashMap<String, TerminalSession>()
+    // Opened from the UI thread, closed from the runtime's worker thread.
+    private val sessions = ConcurrentHashMap<String, TerminalSession>()
     val activeCount get() = sessions.values.count { it.isRunning }
 
     suspend fun open(key: String, engine: RuntimeEngine, initialCommand: String?, client: TerminalSessionClient): TerminalSession {
@@ -26,8 +28,18 @@ object TerminalStore {
         return session
     }
 
-    private val pending = HashMap<String, List<String>>()
+    private val pending = ConcurrentHashMap<String, List<String>>()
     fun takeInitialInput(key: String): List<String> = pending.remove(key).orEmpty()
+
+    fun isRunning(key: String): Boolean = sessions[key]?.isRunning == true
+
+    /** Ends the session (and whatever it runs) and forgets it, so the next open starts fresh. */
+    fun close(key: String) {
+        val session = sessions.remove(key) ?: return
+        pending.remove(key)
+        // pid is 0 until the view starts the process; killing pid 0 would kill the app itself.
+        if (session.pid > 0) session.finishIfRunning()
+    }
 
     fun closeAll() {
         // pid is 0 until the view starts the process; killing pid 0 would kill the app itself.

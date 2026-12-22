@@ -224,9 +224,17 @@ fun ScriptsScreen(vm: MainViewModel) = Page {
     var logFor by remember { mutableStateOf<Long?>(null) }
     workers.filter { it.directory.startsWith("/root/scripts/") }.forEach { worker ->
         Section("${worker.name}: ${friendlyStatus(worker.status)}") {
+            // A bot started with "Run in terminal" for pairing lives in a terminal session, not in
+            // worker-<id>, so Stop and Start must close that session too or the bot keeps running.
+            val terminalKey = "script-${worker.name}"
             Buttons {
-                Button({ terminalFor = null; vm.io { vm.controller.setWorker(worker.id, true) } }) { Text(tr("Jalankan", "Start")) }
-                OutlinedButton({ vm.io { vm.controller.setWorker(worker.id, false) } }) { Text(tr("Hentikan", "Stop")) }
+                Button({
+                    terminalFor = null
+                    vm.io { id.pondok.server.runtime.TerminalStore.close(terminalKey); vm.controller.setWorker(worker.id, true) }
+                }) { Text(tr("Jalankan", "Start")) }
+                OutlinedButton({
+                    vm.io { vm.controller.setWorker(worker.id, false); id.pondok.server.runtime.TerminalStore.close(terminalKey) }
+                }) { Text(tr("Hentikan", "Stop")) }
                 TextButton({ logFor = if (logFor == worker.id) null else worker.id }) { Text("Log") }
                 TextButton({
                     vm.io { vm.controller.setWorker(worker.id, false) }
@@ -235,8 +243,8 @@ fun ScriptsScreen(vm: MainViewModel) = Page {
             }
             if (logFor == worker.id) LogView(vm.controller.host, "worker-${worker.id}")
             if (terminalFor == worker.name) {
-                Text(tr("Setelah tersambung, tekan Ctrl lalu C, kemudian ketuk Jalankan.", "Once connected, press Ctrl then C, then tap Start."))
-                TerminalScreen(vm, "script-${worker.name}", "cd ${worker.directory} && node index.js",
+                Text(tr("Setelah tersambung, ketuk Hentikan untuk mematikan bot di terminal, lalu Jalankan.", "Once connected, tap Stop to end the bot in the terminal, then tap Start."))
+                TerminalScreen(vm, terminalKey, "cd ${worker.directory} && node index.js",
                     androidx.compose.ui.Modifier.fillMaxWidth().height(360.dp))
             }
         }

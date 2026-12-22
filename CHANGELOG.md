@@ -1,5 +1,13 @@
 # Riwayat perubahan
 
+## [0.6.9] - 2026-12-22
+
+### Diperbaiki
+- Tombol **Hentikan** pada script tidak lagi meleset untuk bot yang dijalankan lewat "Jalankan di
+  terminal (untuk pairing)". Sesi terminal bot tersebut kini ikut dihentikan, jadi tidak perlu lagi
+  Ctrl+C manual di terminal. Tombol **Jalankan** juga menutup sesi terminal lama agar bot tidak
+  berjalan ganda.
+
 ## [0.6.8] - 2026-12-22
 
 ### Ditambahkan
