@@ -92,6 +92,8 @@ private val topicsId: List<Pair<String, String>> = listOf(
         Memperbarui dengan nama yang sama hanya mengganti kode, sementara sesi dan data tetap dipertahankan. Instalasi bersih akan menghapus semuanya terlebih dahulu.
 
         Bot yang memerlukan pairing dijalankan terlebih dahulu melalui tombol Jalankan di terminal. Setelah tersambung, hentikan lalu jalankan kembali dengan tombol Jalankan. Impor hanya script yang Anda percayai, karena script memiliki akses penuh ke isi sistem Linux.
+
+        Tekan Jadikan utama agar script tampil di Beranda dengan tombol cepat aktif/nonaktif tanpa membuka menu ini. Tekan lagi untuk melepasnya.
     """,
     "Proyek web" to """
         Membuat situs tambahan di /var/www/NAMA dengan port tersendiri (1024–65535). Setiap situs dapat diaktifkan atau dinonaktifkan secara terpisah, serta dihapus beserta konfigurasinya.
@@ -214,6 +216,8 @@ private val topicsEn: List<Pair<String, String>> = listOf(
         Updating under the same name replaces only the code; sessions and data are kept. Clean install deletes everything first.
 
         Bots that need pairing are first run with Run in terminal. Once connected, stop it and start it again with Start. Only import scripts you trust: a script has full access to the Linux system.
+
+        Tap Make featured to put the script on the Home screen with a quick on/off switch, without opening this menu. Tap it again to unfeature it.
     """,
     "Web projects" to """
         Creates extra sites in /var/www/NAME, each on its own port (1024–65535). Each site can be turned on or off separately, and deleted together with its configuration.

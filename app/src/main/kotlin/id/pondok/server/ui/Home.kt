@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.pondok.core.ServiceKind
 import id.pondok.server.R
+import id.pondok.server.UiPrefs
+import id.pondok.server.runtime.TerminalStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -184,6 +186,45 @@ fun HomeScreen(vm: MainViewModel, open: (Route) -> Unit) = Page {
     )
 
     BusyPanel(vm)
+
+    val featured = workers.firstOrNull { it.id == UiPrefs.defaultWorkerId }
+    if (featured != null) {
+        val isScript = featured.directory.startsWith("/root/scripts/")
+        val chipColor = when (featured.status) {
+            "RUNNING", "STARTING" -> Hb.Green
+            "SLEEPING" -> Hb.Amber
+            else -> Hb.Red
+        }
+        Row(
+            Modifier.fillMaxWidth().brutal(Hb.Card, Hb.Edge, Hb.Shade, radius = 12.dp).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(if (isScript) tr("SCRIPT UTAMA", "FEATURED SCRIPT") else tr("PROGRAM UTAMA", "FEATURED PROGRAM"),
+                    color = Hb.Muted, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                Text(featured.name, color = Hb.Ink, fontWeight = FontWeight.Black, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(friendlyStatus(featured.status), chipColor)
+                    Text(featured.command, color = Hb.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Switch(featured.desired, { value ->
+                    vm.io {
+                        // Scripts may have been started from their pairing terminal session.
+                        if (isScript) TerminalStore.close("script-${featured.name}")
+                        vm.controller.setWorker(featured.id, value)
+                    }
+                }, colors = SwitchDefaults.colors(
+                    checkedTrackColor = Hb.Shade, checkedThumbColor = Hb.Lime, checkedBorderColor = Hb.Edge,
+                    uncheckedTrackColor = Hb.Card, uncheckedThumbColor = Hb.Ink, uncheckedBorderColor = Hb.Edge,
+                ))
+                TextButton({ open(if (isScript) Route.SCRIPTS else Route.WORKERS) }, contentPadding = PaddingValues(0.dp)) {
+                    Text(tr("Ganti", "Change"), color = Hb.Link, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Tile(Modifier.weight(1f), "RAM · ${stats.ramUsed * 100 / stats.ramTotal.coerceAtLeast(1)}%", "${gb(stats.ramUsed)} / ${gb(stats.ramTotal)}",

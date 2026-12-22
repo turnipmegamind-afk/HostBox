@@ -1,5 +1,13 @@
 # Riwayat perubahan
 
+## [0.7.0] - 2026-12-22
+
+### Ditambahkan
+- **Script/program utama**: pilih satu script atau program latar lewat tombol "Jadikan utama" di
+  halaman Impor script atau Program latar. Script itu tampil di Beranda dengan sakelar aktif/nonaktif
+  cepat, jadi tidak perlu membuka halaman Script atau Worker hanya untuk menyalakan/mematikannya.
+  Untuk bot yang dijalankan lewat terminal pairing, sakelar Beranda juga menutup sesi terminalnya.
+
 ## [0.6.9] - 2026-12-22
 
 ### Diperbaiki

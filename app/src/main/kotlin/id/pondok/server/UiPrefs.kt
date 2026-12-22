@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -25,6 +26,9 @@ object UiPrefs {
         private set
     var terminalFontSize by mutableIntStateOf(12)
         private set
+    /** Worker shown with a quick start/stop switch on the home screen; 0 means none. */
+    var defaultWorkerId by mutableLongStateOf(0L)
+        private set
     /** Whether the phone itself is in dark mode; refreshed by MainActivity. */
     var systemDark by mutableStateOf(false)
 
@@ -40,6 +44,7 @@ object UiPrefs {
         theme = runCatching { AppTheme.valueOf(prefs.getString("theme", null) ?: "SYSTEM") }.getOrDefault(AppTheme.SYSTEM)
         terminalPreset = prefs.getString("terminal_preset", "auto") ?: "auto"
         terminalFontSize = prefs.getInt("terminal_font_size", 12).coerceIn(MIN_FONT, MAX_FONT)
+        defaultWorkerId = prefs.getLong("default_worker", 0L)
         updateSystemDark(context)
     }
 
@@ -60,6 +65,11 @@ object UiPrefs {
     fun setTerminalFontSize(context: Context, value: Int) {
         terminalFontSize = value.coerceIn(MIN_FONT, MAX_FONT)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("terminal_font_size", terminalFontSize).apply()
+    }
+
+    fun setDefaultWorker(context: Context, workerId: Long) {
+        defaultWorkerId = workerId
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("default_worker", workerId).apply()
     }
 
     const val MIN_FONT = 8

@@ -13,9 +13,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.pondok.core.Validate
+import id.pondok.server.UiPrefs
 import id.pondok.server.data.Schedule
 import id.pondok.server.data.Worker
 import id.pondok.server.runtime.ScriptManager
+import id.pondok.server.runtime.TerminalStore
 
 @Composable
 fun ProjectsScreen(vm: MainViewModel) = Page {
@@ -189,6 +191,10 @@ fun WorkersScreen(vm: MainViewModel) = Page {
                 TextButton({ editing = worker }) { Text(tr("Ubah", "Edit")) }
                 TextButton({ logOf = if (logOf == worker.id) null else worker.id }) { Text("Log") }
                 TextButton({ exportId = worker.id; export.launch("${worker.name}.log") }) { Text(tr("Ekspor log", "Export log")) }
+                val featured = UiPrefs.defaultWorkerId == worker.id
+                TextButton({ UiPrefs.setDefaultWorker(context, if (featured) 0L else worker.id) }) {
+                    Text(if (featured) tr("Utama ✓", "Featured ✓") else tr("Jadikan utama", "Make featured"))
+                }
                 ConfirmButton(tr("Hapus", "Delete"), tr("Program latar dan jadwalnya akan dihapus. Berkas tetap tersimpan.", "The background program and its schedule will be deleted. Files are kept.")) {
                     vm.io { vm.controller.setWorker(worker.id, false); vm.dao.deleteSchedule(worker.id); vm.dao.deleteWorker(worker.id) }
                 }
@@ -230,16 +236,20 @@ fun ScriptsScreen(vm: MainViewModel) = Page {
             Buttons {
                 Button({
                     terminalFor = null
-                    vm.io { id.pondok.server.runtime.TerminalStore.close(terminalKey); vm.controller.setWorker(worker.id, true) }
+                    vm.io { TerminalStore.close(terminalKey); vm.controller.setWorker(worker.id, true) }
                 }) { Text(tr("Jalankan", "Start")) }
                 OutlinedButton({
-                    vm.io { vm.controller.setWorker(worker.id, false); id.pondok.server.runtime.TerminalStore.close(terminalKey) }
+                    vm.io { vm.controller.setWorker(worker.id, false); TerminalStore.close(terminalKey) }
                 }) { Text(tr("Hentikan", "Stop")) }
                 TextButton({ logFor = if (logFor == worker.id) null else worker.id }) { Text("Log") }
                 TextButton({
                     vm.io { vm.controller.setWorker(worker.id, false) }
                     terminalFor = if (terminalFor == worker.name) null else worker.name
                 }) { Text(tr("Jalankan di terminal (untuk pairing)", "Run in terminal (for pairing)")) }
+                val featured = UiPrefs.defaultWorkerId == worker.id
+                TextButton({ UiPrefs.setDefaultWorker(context, if (featured) 0L else worker.id) }) {
+                    Text(if (featured) tr("Utama ✓", "Featured ✓") else tr("Jadikan utama", "Make featured"))
+                }
             }
             if (logFor == worker.id) LogView(vm.controller.host, "worker-${worker.id}")
             if (terminalFor == worker.name) {
