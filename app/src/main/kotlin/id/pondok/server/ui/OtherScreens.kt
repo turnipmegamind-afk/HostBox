@@ -172,7 +172,7 @@ fun SettingsScreen(vm: MainViewModel) = Page {
                 .padding(12.dp),
         ) {
             val mono = androidx.compose.ui.text.font.FontFamily.Monospace
-            Text("pondok:~# ls", color = androidx.compose.ui.graphics.Color(preset.foreground), fontFamily = mono, fontSize = fontSize.sp)
+            Text("hostbox:~# ls", color = androidx.compose.ui.graphics.Color(preset.foreground), fontFamily = mono, fontSize = fontSize.sp)
             androidx.compose.foundation.layout.Row {
                 listOf(4 to "bots  ", 2 to "index.js  ", 1 to "error.log").forEach { (index, text) ->
                     Text(text, color = androidx.compose.ui.graphics.Color(preset.ansi[index]), fontFamily = mono, fontSize = fontSize.sp)

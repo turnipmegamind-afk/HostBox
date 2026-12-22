@@ -116,12 +116,26 @@ class RootfsInstaller(private val paths: RuntimePaths, private val host: Process
         }
         write("etc/resolv.conf", "nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
         write("etc/hosts", "127.0.0.1 localhost\n::1 localhost\n")
-        // apt's sandbox user cannot work under proot.
-        write("etc/apt/apt.conf.d/99pondok", "APT::Sandbox::User \"root\";\n")
+        write("etc/apt/apt.conf.d/99hostbox", "APT::Sandbox::User \"root\";\n")
         // Stops package scripts from trying to start daemons; the app supervises them.
         write("usr/sbin/policy-rc.d", "#!/bin/sh\nexit 101\n")
         AndroidFs.chmod(File(root, "usr/sbin/policy-rc.d"), 0x1ED)
-        write("root/.bashrc", "HISTCONTROL=ignorespace:ignoredups\nHISTSIZE=2000\nPS1='pondok:\\w\\$ '\n")
+        // The terminal theme only remaps the 16 ANSI colors, so the shell has to emit escape codes
+        // for anything to look colored. A colored prompt plus "ls --color" make the chosen preset
+        // visible; LS_COLORS mirrors the live preview in Settings (folders blue, .js green, .log red).
+        val bashrc = """
+            HISTCONTROL=ignorespace:ignoredups
+            HISTSIZE=2000
+            PS1='\[\e[1;32m\]hostbox\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
+            LS_COLORS='di=34:fi=0:ln=36:ex=33:*.js=32:*.mjs=32:*.ts=32:*.json=32:*.log=31:*.err=31:*.tar=35:*.zip=35:*.gz=35:*.deb=35'
+            export LS_COLORS
+            alias ls='ls --color=auto'
+            alias ll='ls -l --color=auto'
+            alias grep='grep --color=auto'
+            alias egrep='egrep --color=auto'
+            alias fgrep='fgrep --color=auto'
+        """.trimIndent().replace("            ", "") + "\n"
+        write("root/.bashrc", bashrc)
     }
 }
 

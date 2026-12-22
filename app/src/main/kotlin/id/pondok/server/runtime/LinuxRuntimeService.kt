@@ -88,7 +88,7 @@ class LinuxRuntimeService : LifecycleService() {
     private fun setWakeLock(needed: Boolean) {
         if (needed) {
             val lock = wakeLock ?: getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pondok:runtime").apply { setReferenceCounted(false) }
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hostbox:runtime").apply { setReferenceCounted(false) }
             wakeLock = lock
             lock.acquire(10 * 60_000L) // renewed by the supervisor; expires if it hangs
         } else wakeLock?.takeIf { it.isHeld }?.release()

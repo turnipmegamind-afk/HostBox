@@ -9,8 +9,9 @@ android {
     namespace = "id.pondok.server"
     compileSdk = 35
     defaultConfig {
-        // Same id as the earlier "lite" build, so updating keeps Debian and the bot session.
-        applicationId = "id.pondok.server.lite"
+        // New package id; changing it installs as a separate app, so Debian and bot sessions
+        // from the old id.pondok.server.lite build do not carry over.
+        applicationId = "id.hostbox"
         minSdk = 24
         targetSdk = 35
         versionCode = 17
