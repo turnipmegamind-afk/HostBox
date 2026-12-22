@@ -1,5 +1,18 @@
 # Riwayat perubahan
 
+## [0.6.8] - 2026-12-22
+
+### Ditambahkan
+- Terminal kini menampilkan warna sesuai tema: prompt `hostbox` berwarna, `ls` menghitam-putih tidak
+  lagi (folder biru, `.js` hijau, `.log` merah), dan grep ikut berwarna. Sebelumnya hanya latar yang
+  berganti karena shell tidak pernah mengirim kode warna ANSI.
+
+### Diubah
+- Paket aplikasi menjadi `id.hostbox`. Terpasang sebagai aplikasi baru: data Debian dan sesi bot dari
+  `id.pondok.server.lite` tidak ikut pindah, pasang ulang Debian dari menu Setup.
+- Versi proot dikunci (`scripts/proot.lock`) dan dependensi bot WhatsApp dikunci (`package-lock.json`)
+  agar build bisa diulang dengan hasil yang sama.
+
 ## [0.6.7] - 2026-12-20
 
 ### Diperbaiki
