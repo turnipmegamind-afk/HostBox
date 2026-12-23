@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import id.pondok.core.*
+import id.pondok.server.Lang
 import id.pondok.server.UiPrefs
 import id.pondok.server.data.*
 import kotlinx.coroutines.channels.Channel
@@ -244,7 +245,7 @@ class Controller(
             init(javax.crypto.spec.SecretKeySpec(adminerKey().toByteArray(), "HmacSHA256"))
         }
         val signature = mac.doFinal("$time:$engine".toByteArray()).joinToString("") { "%02x".format(it) }
-        return "http://127.0.0.1:${ScriptManager.ADMINER_PORT}/#engine=$engine&t=$time&s=$signature"
+        return "http://127.0.0.1:${ScriptManager.ADMINER_PORT}/#engine=$engine&t=$time&s=$signature&lang=${if (Lang.english) "en" else "id"}"
     }
 
     private fun portOpen(port: Int) = try {

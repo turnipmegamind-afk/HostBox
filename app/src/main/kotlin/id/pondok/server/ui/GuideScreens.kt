@@ -96,8 +96,6 @@ private val topicsId: List<Pair<String, String>> = listOf(
         Memperbarui dengan nama yang sama hanya mengganti kode, sementara sesi dan data tetap dipertahankan. Instalasi bersih akan menghapus semuanya terlebih dahulu.
 
         Bot yang memerlukan pairing cukup dipilih di halaman Bot WhatsApp sebagai "Bot yang dipakai", lalu pairing dilakukan dari halaman itu tanpa terminal. Jika sudah pernah dipasangkan lewat tombol Jalankan di terminal, sesinya terdeteksi otomatis dan tinggal diaktifkan. Impor hanya script yang Anda percayai, karena script memiliki akses penuh ke isi sistem Linux.
-
-        Tekan Jadikan utama agar script tampil di Beranda dengan tombol cepat aktif/nonaktif tanpa membuka menu ini. Tekan lagi untuk melepasnya.
     """,
     "Proyek web" to """
         Membuat situs tambahan di /var/www/NAMA dengan port tersendiri (1024–65535). Setiap situs dapat diaktifkan atau dinonaktifkan secara terpisah, serta dihapus beserta konfigurasinya.
@@ -224,8 +222,6 @@ private val topicsEn: List<Pair<String, String>> = listOf(
         Updating under the same name replaces only the code; sessions and data are kept. Clean install deletes everything first.
 
         Bots that need pairing just need to be picked as "Bot to use" on the WhatsApp bot page; pairing happens there without a terminal. If you already paired it with Run in terminal, the session is detected automatically and you only need to turn it on. Only import scripts you trust: a script has full access to the Linux system.
-
-        Tap Make featured to put the script on the Home screen with a quick on/off switch, without opening this menu. Tap it again to unfeature it.
     """,
     "Web projects" to """
         Creates extra sites in /var/www/NAME, each on its own port (1024–65535). Each site can be turned on or off separately, and deleted together with its configuration.
@@ -289,16 +285,19 @@ fun GuideScreen() = Page {
 }
 
 private fun credits(): List<Pair<String, String>> = listOf(
-    "proot (fork Termux)" to tr("GPL-2.0-or-later. Menjalankan Linux tanpa root.", "GPL-2.0-or-later. Runs Linux without root."),
+    "proot (fork Termux), libtalloc, libandroid-shmem" to tr(
+        "GPL-2.0-or-later, LGPL-3.0-or-later, BSD-3-Clause. Menjalankan Linux tanpa root.",
+        "GPL-2.0-or-later, LGPL-3.0-or-later, BSD-3-Clause. Runs Linux without root."),
     "Debian GNU/Linux" to tr("Sistem Linux di dalam HostBox. Setiap paket memiliki lisensinya sendiri.", "The Linux system inside HostBox. Each package has its own license."),
     "Termux terminal-view & terminal-emulator" to tr("Apache-2.0. Tampilan terminal.", "Apache-2.0. The terminal screen."),
     "Baileys & pino" to tr("MIT. Digunakan oleh bot WhatsApp bawaan.", "MIT. Used by the built-in WhatsApp bot."),
     "libsignal-node" to tr("GPL-3.0. Enkripsi WhatsApp.", "GPL-3.0. WhatsApp encryption."),
+    "mysql2, pg, long" to tr("MIT dan Apache-2.0. Digunakan oleh Adminer bawaan.", "MIT and Apache-2.0. Used by the built-in Adminer."),
     "cloudflared" to tr("Apache-2.0. Tautan publik.", "Apache-2.0. Public links."),
     "nginx, PHP, MariaDB, PostgreSQL, OpenSSH, Node.js, Python, ffmpeg, yt-dlp" to
         tr("Paket Debian yang dipasang atas permintaan Anda, masing-masing dengan lisensinya sendiri.", "Debian packages installed at your request, each under its own license."),
     "AndroidX, Jetpack Compose, Room, DataStore, WorkManager" to "Apache-2.0.",
-    "Kotlin, kotlinx.coroutines, Koin, OkHttp" to "Apache-2.0.",
+    "Kotlin, kotlinx.coroutines, Koin, OkHttp, Okio" to "Apache-2.0.",
 )
 
 @Composable
@@ -331,7 +330,20 @@ fun AboutScreen() = Page {
     ), color = MaterialTheme.colorScheme.onSurfaceVariant)
     Section(tr("Riwayat versi", "Version history")) {
         Text(tr(
-            "0.6.0: ikon aplikasi berbingkai, ilustrasi server aktif, perpindahan tab lebih cepat, pilihan bahasa Inggris, dan penyempurnaan seluruh teks.\n" +
+            "0.7.3: Adminer tersedia dalam bahasa Inggris, pilihan script utama dihapus, riwayat versi dan kredit diperbarui, dan gambar menu WhatsApp bisa dipakai untuk bot script.\n" +
+                "0.7.2: status program dan layanan lebih andal, bot tidak berjalan ganda, kode pairing disamarkan, akses Keystore dipindah ke latar belakang, jadwal tidur hemat baterai, dan perbaikan tunnel serta bot JS.\n" +
+                "0.7.1: pilihan bot bawaan atau script di halaman Bot, pairing script tanpa terminal, dan deteksi sesi otomatis.\n" +
+                "0.7.0: program utama tampil di Beranda dengan sakelar cepat aktif/nonaktif.\n" +
+                "0.6.9: tombol Hentikan pada script ikut mematikan sesi terminal pairing.\n" +
+                "0.6.8: warna terminal mengikuti tema, paket id.hostbox, dan versi proot serta dependensi bot dikunci.\n" +
+                "0.6.7: query contoh Adminer tidak tertinggal saat pindah database.\n" +
+                "0.6.6: Adminer menyatu dengan aplikasi dan tombol Buka langsung masuk tanpa password.\n" +
+                "0.6.5: Adminer untuk MariaDB dan PostgreSQL.\n" +
+                "0.6.4: PostgreSQL tidak macet saat pertama dinyalakan dan kode berhenti layanan dicatat.\n" +
+                "0.6.3: tema gelap, warna dan ukuran huruf terminal, serta perbaikan ikon dan tombol panah.\n" +
+                "0.6.2: perbaikan mode root dan splash screen Android 12+.\n" +
+                "0.6.1: pembaruan versi.\n" +
+                "0.6.0: ikon aplikasi berbingkai, ilustrasi server aktif, perpindahan tab lebih cepat, pilihan bahasa Inggris, dan penyempurnaan seluruh teks.\n" +
                 "0.5.0: nama HostBox, tampilan baru, panduan lengkap, dan halaman Tentang.\n" +
                 "0.4.2: status cloudflared, salin tautan, dan perbaikan PostgreSQL.\n" +
                 "0.4.1: pengelola log.\n" +
@@ -339,7 +351,20 @@ fun AboutScreen() = Page {
                 "0.3.0: layar Berkas baru dan impor folder.\n" +
                 "0.2.0: tampilan untuk pemula.\n" +
                 "0.1.0: rilis awal.",
-            "0.6.0: framed app icon, awake server artwork, faster tab switching, English language option, and polished wording throughout.\n" +
+            "0.7.3: English in Adminer, removed featured scripts, updated version history and credits, and WhatsApp menu images now work for script bots.\n" +
+                "0.7.2: more reliable program and service status, no duplicate bots, redacted pairing codes, Keystore access moved off the main thread, battery-friendly sleep schedules, and tunnel and JS bot fixes.\n" +
+                "0.7.1: choose the built-in bot or a script on the Bot page, pair scripts without a terminal, and detect existing sessions automatically.\n" +
+                "0.7.0: featured background program on Home with a quick on/off switch.\n" +
+                "0.6.9: Stop on a script now also ends its pairing terminal session.\n" +
+                "0.6.8: terminal colors follow the theme, package id.hostbox, and pinned proot and bot dependency versions.\n" +
+                "0.6.7: Adminer sample query no longer lingers when switching databases.\n" +
+                "0.6.6: Adminer integrated into the app and Open signs in without a password.\n" +
+                "0.6.5: Adminer for MariaDB and PostgreSQL.\n" +
+                "0.6.4: PostgreSQL no longer hangs on first start and service exit codes are logged.\n" +
+                "0.6.3: dark theme, terminal colors and font size, plus icon and arrow button fixes.\n" +
+                "0.6.2: root mode and Android 12+ splash screen fixes.\n" +
+                "0.6.1: version update.\n" +
+                "0.6.0: framed app icon, awake server artwork, faster tab switching, English language option, and polished wording throughout.\n" +
                 "0.5.0: HostBox name, new look, full guide, and About page.\n" +
                 "0.4.2: cloudflared status, copy link, and PostgreSQL fixes.\n" +
                 "0.4.1: log manager.\n" +

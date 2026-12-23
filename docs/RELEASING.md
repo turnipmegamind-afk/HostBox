@@ -29,7 +29,7 @@ Bila secret ini belum diisi, workflow tetap berjalan tetapi memakai kunci uji da
 2. Tambahkan catatan versi baru di `CHANGELOG.md`.
 3. Repositori > **Releases > Draft a new release**.
 4. **Choose a tag** > ketik `v0.6.0` (sama dengan `versionName`, diawali `v`) > **Create new tag**.
-5. Judul: `HostBox v0.6.0`. Deskripsi: salin bagian versi itu dari `CHANGELOG.md`.
+5. Judul: `HostBox v0.6.0`. Deskripsi: salin seluruh isi `CHANGELOG.md` (format yang sama dengan rilis sebelum migrasi paket).
 6. Klik **Publish release**.
 7. Buka tab **Actions**: workflow `release` membangun APK (sekitar 5–10 menit), lalu melampirkan
    `HostBox-v0.6.0.apk` dan `SHA256SUMS.txt` ke halaman rilis.

@@ -35,7 +35,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.pondok.core.ServiceKind
 import id.pondok.server.R
 import id.pondok.server.UiPrefs
-import id.pondok.server.runtime.TerminalStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -187,9 +186,8 @@ fun HomeScreen(vm: MainViewModel, open: (Route) -> Unit) = Page {
 
     BusyPanel(vm)
 
-    val featured = workers.firstOrNull { it.id == UiPrefs.defaultWorkerId }
+    val featured = workers.firstOrNull { it.id == UiPrefs.defaultWorkerId && !it.directory.startsWith("/root/scripts/") }
     if (featured != null) {
-        val isScript = featured.directory.startsWith("/root/scripts/")
         val chipColor = when (featured.status) {
             "RUNNING", "STARTING" -> Hb.Green
             "SLEEPING" -> Hb.Amber
@@ -200,7 +198,7 @@ fun HomeScreen(vm: MainViewModel, open: (Route) -> Unit) = Page {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(if (isScript) tr("SCRIPT UTAMA", "FEATURED SCRIPT") else tr("PROGRAM UTAMA", "FEATURED PROGRAM"),
+                Text(tr("PROGRAM UTAMA", "FEATURED PROGRAM"),
                     color = Hb.Muted, fontWeight = FontWeight.Black, fontSize = 11.sp)
                 Text(featured.name, color = Hb.Ink, fontWeight = FontWeight.Black, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -210,16 +208,12 @@ fun HomeScreen(vm: MainViewModel, open: (Route) -> Unit) = Page {
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Switch(featured.desired, { value ->
-                    vm.io {
-                        // Scripts may have been started from their pairing terminal session.
-                        if (isScript) TerminalStore.close("script-${featured.name}")
-                        vm.controller.setWorker(featured.id, value)
-                    }
+                    vm.io { vm.controller.setWorker(featured.id, value) }
                 }, colors = SwitchDefaults.colors(
                     checkedTrackColor = Hb.Shade, checkedThumbColor = Hb.Lime, checkedBorderColor = Hb.Edge,
                     uncheckedTrackColor = Hb.Card, uncheckedThumbColor = Hb.Ink, uncheckedBorderColor = Hb.Edge,
                 ))
-                TextButton({ open(if (isScript) Route.SCRIPTS else Route.WORKERS) }, contentPadding = PaddingValues(0.dp)) {
+                TextButton({ open(Route.WORKERS) }, contentPadding = PaddingValues(0.dp)) {
                     Text(tr("Ganti", "Change"), color = Hb.Link, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }

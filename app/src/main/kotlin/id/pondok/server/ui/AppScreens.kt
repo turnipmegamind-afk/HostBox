@@ -203,9 +203,11 @@ fun WorkersScreen(vm: MainViewModel) = Page {
                 TextButton({ editing = worker }) { Text(tr("Ubah", "Edit")) }
                 TextButton({ logOf = if (logOf == worker.id) null else worker.id }) { Text("Log") }
                 TextButton({ exportId = worker.id; export.launch("${worker.name}.log") }) { Text(tr("Ekspor log", "Export log")) }
-                val featured = UiPrefs.defaultWorkerId == worker.id
-                TextButton({ UiPrefs.setDefaultWorker(context, if (featured) 0L else worker.id) }) {
-                    Text(if (featured) tr("Utama ✓", "Featured ✓") else tr("Jadikan utama", "Make featured"))
+                if (!worker.directory.startsWith("/root/scripts/")) {
+                    val featured = UiPrefs.defaultWorkerId == worker.id
+                    TextButton({ UiPrefs.setDefaultWorker(context, if (featured) 0L else worker.id) }) {
+                        Text(if (featured) tr("Utama ✓", "Featured ✓") else tr("Jadikan utama", "Make featured"))
+                    }
                 }
                 ConfirmButton(tr("Hapus", "Delete"), tr("Program latar dan jadwalnya akan dihapus. Berkas tetap tersimpan.", "The background program and its schedule will be deleted. Files are kept.")) {
                     vm.io { vm.controller.setWorker(worker.id, false); vm.dao.deleteSchedule(worker.id); vm.dao.deleteWorker(worker.id) }
@@ -264,10 +266,6 @@ fun ScriptsScreen(vm: MainViewModel) = Page {
                         terminalFor = if (opening) worker.name else null
                     }
                 }) { Text(tr("Jalankan di terminal (untuk pairing)", "Run in terminal (for pairing)")) }
-                val featured = UiPrefs.defaultWorkerId == worker.id
-                TextButton({ UiPrefs.setDefaultWorker(context, if (featured) 0L else worker.id) }) {
-                    Text(if (featured) tr("Utama ✓", "Featured ✓") else tr("Jadikan utama", "Make featured"))
-                }
             }
             if (logFor == worker.id) LogView(vm.controller.host, "worker-${worker.id}")
             if (terminalFor == worker.name) {

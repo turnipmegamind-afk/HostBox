@@ -1,5 +1,32 @@
 'use strict';
 
+// ---------- bahasa / language ----------
+const initialHash = new URLSearchParams(location.hash.slice(1));
+const queryLang = new URLSearchParams(location.search).get('lang');
+const LANG = (initialHash.get('lang') || queryLang || sessionStorage.getItem('adm_lang')) === 'en' ? 'en' : 'id';
+sessionStorage.setItem('adm_lang', LANG);
+const tr = (id, en) => (LANG === 'en' ? en : id);
+
+function applyLang() {
+  document.documentElement.lang = LANG;
+  for (const el of document.querySelectorAll('[data-en]')) {
+    if (!el.dataset.id) el.dataset.id = el.textContent;
+    el.textContent = LANG === 'en' ? el.dataset.en : el.dataset.id;
+  }
+  for (const el of document.querySelectorAll('[data-en-placeholder]')) {
+    if (!el.dataset.idPlaceholder) el.dataset.idPlaceholder = el.placeholder;
+    el.placeholder = LANG === 'en' ? el.dataset.enPlaceholder : el.dataset.idPlaceholder;
+  }
+  for (const el of document.querySelectorAll('[data-en-title]')) {
+    if (!el.dataset.idTitle) el.dataset.idTitle = el.title;
+    el.title = LANG === 'en' ? el.dataset.enTitle : el.dataset.idTitle;
+  }
+  for (const el of document.querySelectorAll('[data-en-aria-label]')) {
+    if (!el.dataset.idAriaLabel) el.dataset.idAriaLabel = el.getAttribute('aria-label');
+    el.setAttribute('aria-label', LANG === 'en' ? el.dataset.enAriaLabel : el.dataset.idAriaLabel);
+  }
+}
+
 // ---------- state ----------
 const state = {
   token: sessionStorage.getItem('adm_token') || '',
@@ -59,10 +86,10 @@ function showError(id, msg) {
 async function api(method, url, body, raw = false) {
   const res = await fetch(url, {
     method,
-    headers: { 'Content-Type': 'application/json', 'X-Session': state.token },
+    headers: { 'Content-Type': 'application/json', 'X-Session': state.token, 'X-Lang': LANG },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401) { logout(true); throw new Error('Sesi habis, silakan hubungkan ulang'); }
+  if (res.status === 401) { logout(true); throw new Error(tr('Sesi habis, silakan hubungkan ulang', 'Session expired, please connect again')); }
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     throw new Error(j.error || `Error ${res.status}`);
@@ -121,7 +148,7 @@ function renderSaved() {
         },
       }, h('span', { class: 'name', text: label }), h('span', { class: 'side', text: c.engine })),
       h('button', {
-        class: 'btn btn-small', type: 'button', 'aria-label': 'Hapus koneksi', text: '✕',
+        class: 'btn btn-small', type: 'button', 'aria-label': tr('Hapus koneksi', 'Remove connection'), text: '✕',
         onclick: () => { list.splice(i, 1); save('adm_saved', list); renderSaved(); },
       }),
     ));
@@ -140,11 +167,11 @@ async function connect(e) {
     password: f.password.value,
     database: f.database.value.trim(),
   };
-  if (!payload.user) return showError('connect-error', 'User wajib diisi');
-  if (!payload.port) return showError('connect-error', 'Port harus berupa angka');
+  if (!payload.user) return showError('connect-error', tr('User wajib diisi', 'User is required'));
+  if (!payload.port) return showError('connect-error', tr('Port harus berupa angka', 'Port must be a number'));
   showError('connect-error', '');
   btn.disabled = true;
-  btn.textContent = 'Menghubungkan…';
+  btn.textContent = tr('Menghubungkan…', 'Connecting…');
   try {
     const out = await api('POST', '/api/connect', payload);
     saveSession(out);
@@ -161,7 +188,7 @@ async function connect(e) {
     showError('connect-error', err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Hubungkan';
+    btn.textContent = tr('Hubungkan', 'Connect');
   }
 }
 
@@ -234,15 +261,15 @@ function tableLabel(t) {
 function renderTables() {
   const filter = $('table-filter').value.trim().toLowerCase();
   const list = state.tables.filter((t) => tableLabel(t).toLowerCase().includes(filter));
-  $('tables-label').textContent = `Tabel (${state.tables.length})`;
+  $('tables-label').textContent = tr(`Tabel (${state.tables.length})`, `Tables (${state.tables.length})`);
   const box = $('table-list');
   box.replaceChildren(...list.map((t) => {
     const active = state.table && state.table.name === t.name && state.table.schema === t.schema;
-    const side = t.type === 'BASE TABLE' ? `~${t.rows ?? 0} baris` : t.type.toLowerCase();
+    const side = t.type === 'BASE TABLE' ? tr(`~${t.rows ?? 0} baris`, `~${t.rows ?? 0} rows`) : t.type.toLowerCase();
     return h('button', { class: 'item' + (active ? ' active' : ''), type: 'button', onclick: () => selectTable(t) },
       h('span', { class: 'name', text: tableLabel(t) }), h('span', { class: 'side', text: side }));
   }));
-  if (!state.tables.length) box.append(h('div', { class: 'item', text: 'Belum ada tabel di database ini.' }));
+  if (!state.tables.length) box.append(h('div', { class: 'item', text: tr('Belum ada tabel di database ini.', 'No tables in this database yet.') }));
 }
 
 async function selectTable(t) {
@@ -319,10 +346,10 @@ function renderRows(total) {
 
   const table = $('data-table');
   table.replaceChildren(h('thead', {}, head), h('tbody', {}, body));
-  if (!state.rows.length) table.append(h('tbody', {}, h('tr', {}, h('td', { colspan: state.names.length || 1, class: 'null', text: 'Tabel kosong' }))));
+  if (!state.rows.length) table.append(h('tbody', {}, h('tr', {}, h('td', { colspan: state.names.length || 1, class: 'null', text: tr('Tabel kosong', 'Table is empty') }))));
 
   const pages = Math.max(1, Math.ceil(total / state.limit));
-  $('page-info').textContent = `Hal ${state.page}/${pages} · ${total} baris`;
+  $('page-info').textContent = tr(`Hal ${state.page}/${pages} · ${total} baris`, `Page ${state.page}/${pages} · ${total} rows`);
   $('prev-btn').disabled = state.page <= 1;
   $('next-btn').disabled = state.page >= pages;
 }
@@ -331,7 +358,7 @@ async function exportTable(format) {
   try {
     const res = await api('POST', '/api/export', { ...tableParams(), format }, true);
     download(`${state.table.name}.${format}`, await res.text(), format === 'csv' ? 'text/csv' : 'application/sql');
-    toast(`Ekspor ${format.toUpperCase()} selesai`);
+    toast(tr(`Ekspor ${format.toUpperCase()} selesai`, `Export ${format.toUpperCase()} done`));
   } catch (err) {
     toast(err.message);
   }
@@ -341,7 +368,7 @@ async function exportTable(format) {
 function openRow(idx) {
   state.editRow = idx == null ? null : state.rows[idx];
   const isNew = state.editRow == null;
-  $('modal-title').textContent = isNew ? 'Tambah baris' : 'Edit baris';
+  $('modal-title').textContent = isNew ? tr('Tambah baris', 'Add row') : tr('Edit baris', 'Edit row');
   $('row-delete').hidden = isNew;
   showError('modal-error', '');
 
@@ -353,7 +380,7 @@ function openRow(idx) {
     const long = /json|blob|bytea|xml/i.test(col.type) || (state.engine === 'mariadb' && /text/i.test(col.type));
     const input = h(long ? 'textarea' : 'input', { name: col.name, rows: long ? 3 : null, autocapitalize: 'off' });
     input.value = val === null ? '' : String(val);
-    if (isNew) input.placeholder = col.default != null ? `default: ${col.default}` : (col.extra ? col.extra : 'kosongkan = default');
+    if (isNew) input.placeholder = col.default != null ? `default: ${col.default}` : (col.extra ? col.extra : tr('kosongkan = default', 'empty = default'));
     input.disabled = isNull;
     const nullBox = h('input', { type: 'checkbox', 'data-null': col.name });
     nullBox.checked = isNull;
@@ -396,7 +423,7 @@ async function saveRow() {
       // Kolom kosong (bukan NULL) dilewati supaya database memakai nilai default.
       for (const k of Object.keys(values)) if (values[k] === '') delete values[k];
       await api('POST', '/api/row/insert', { ...tableParams(), values });
-      toast('Baris ditambahkan');
+      toast(tr('Baris ditambahkan', 'Row added'));
     } else {
       const changes = {};
       for (const [k, v] of Object.entries(values)) {
@@ -406,7 +433,7 @@ async function saveRow() {
       }
       if (!Object.keys(changes).length) { closeRow(); return; }
       const out = await api('POST', '/api/row/update', { ...tableParams(), pk: pkOf(state.editRow), changes });
-      toast(out.affected ? 'Perubahan disimpan' : 'Tidak ada baris yang berubah');
+      toast(out.affected ? tr('Perubahan disimpan', 'Changes saved') : tr('Tidak ada baris yang berubah', 'No rows changed'));
     }
     closeRow();
     await loadRows();
@@ -418,10 +445,10 @@ async function saveRow() {
 }
 
 async function deleteRow() {
-  if (!confirm('Hapus baris ini? Tindakan ini tidak bisa dibatalkan.')) return;
+  if (!confirm(tr('Hapus baris ini? Tindakan ini tidak bisa dibatalkan.', 'Delete this row? This cannot be undone.'))) return;
   try {
     await api('POST', '/api/row/delete', { ...tableParams(), pk: pkOf(state.editRow) });
-    toast('Baris dihapus');
+    toast(tr('Baris dihapus', 'Row deleted'));
     closeRow();
     await loadRows();
   } catch (err) {
@@ -434,11 +461,11 @@ async function loadStructure() {
   if (!state.table) return;
   try {
     const { columns } = await api('GET', '/api/structure?' + qs(tableParams()));
-    const head = h('tr', {}, ['Kolom', 'Tipe', 'Null', 'Default', 'Extra'].map((x) => h('th', { text: x })));
+    const head = h('tr', {}, (LANG === 'en' ? ['Column', 'Type', 'Null', 'Default', 'Extra'] : ['Kolom', 'Tipe', 'Null', 'Default', 'Extra']).map((x) => h('th', { text: x })));
     const rows = columns.map((c) => h('tr', {},
       h('td', {}, c.pk ? '🔑 ' : '', c.name),
       h('td', { text: c.type }),
-      h('td', { text: c.nullable ? 'ya' : 'tidak' }),
+      h('td', { text: c.nullable ? tr('ya', 'yes') : tr('tidak', 'no') }),
       c.default == null ? h('td', { class: 'null', text: 'NULL' }) : h('td', { text: String(c.default) }),
       h('td', { text: c.extra || '' })));
     $('structure-table').replaceChildren(h('thead', {}, head), h('tbody', {}, rows));
@@ -450,11 +477,11 @@ async function loadStructure() {
 // ---------- tab SQL ----------
 async function runSQL(sqlText) {
   const sql = (sqlText ?? $('sql-input').value).trim();
-  if (!sql) return showError('sql-error', 'Tulis query dulu');
+  if (!sql) return showError('sql-error', tr('Tulis query dulu', 'Write a query first'));
   showError('sql-error', '');
   const btn = $('run-btn');
   btn.disabled = true;
-  btn.textContent = 'Menjalankan…';
+  btn.textContent = tr('Menjalankan…', 'Running…');
   const box = $('sql-results');
   box.replaceChildren();
   try {
@@ -467,15 +494,15 @@ async function runSQL(sqlText) {
     showError('sql-error', err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = '▶ Jalankan';
+    btn.textContent = tr('▶ Jalankan', '▶ Run');
   }
 }
 
 function renderResult(r, i, ms) {
   if (!r.columns.length) {
-    return h('div', { class: 'result' }, h('p', { class: 'meta', text: `#${i + 1} · OK · ${r.affected ?? 0} baris terpengaruh · ${ms} ms` }));
+    return h('div', { class: 'result' }, h('p', { class: 'meta', text: tr(`#${i + 1} · OK · ${r.affected ?? 0} baris terpengaruh · ${ms} ms`, `#${i + 1} · OK · ${r.affected ?? 0} rows affected · ${ms} ms`) }));
   }
-  const info = `#${i + 1} · ${r.totalRows} baris · ${ms} ms` + (r.truncated ? ` · ditampilkan 1000 pertama` : '');
+  const info = tr(`#${i + 1} · ${r.totalRows} baris · ${ms} ms`, `#${i + 1} · ${r.totalRows} rows · ${ms} ms`) + (r.truncated ? tr(' · ditampilkan 1000 pertama', ' · first 1000 shown') : '');
   const table = h('table', { class: 'grid' },
     h('thead', {}, h('tr', {}, r.columns.map((c) => h('th', { text: c })))),
     h('tbody', {}, r.rows.map((row) => h('tr', {}, row.map((v) =>
@@ -483,7 +510,7 @@ function renderResult(r, i, ms) {
   return h('div', { class: 'result' },
     h('div', { class: 'row-between' },
       h('span', { class: 'meta', style: 'margin:0', text: info }),
-      h('button', { class: 'btn btn-small', type: 'button', text: 'CSV', onclick: () => download(`hasil-${i + 1}.csv`, toCSV(r.columns, r.rows), 'text/csv') })),
+      h('button', { class: 'btn btn-small', type: 'button', text: 'CSV', onclick: () => download(tr(`hasil-${i + 1}.csv`, `result-${i + 1}.csv`), toCSV(r.columns, r.rows), 'text/csv') })),
     h('div', { class: 'table-wrap' }, table));
 }
 
@@ -505,11 +532,11 @@ async function importFile(e) {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  if (file.size > 24 * 1024 * 1024) return showError('sql-error', 'File terlalu besar (maks 24 MB)');
-  if (!confirm(`Jalankan semua perintah di "${file.name}" pada database "${state.db}"?`)) return;
+  if (file.size > 24 * 1024 * 1024) return showError('sql-error', tr('File terlalu besar (maks 24 MB)', 'File too large (max 24 MB)'));
+  if (!confirm(tr(`Jalankan semua perintah di "${file.name}" pada database "${state.db}"?`, `Run all commands in "${file.name}" on database "${state.db}"?`))) return;
   const text = await file.text();
   await runSQL(text);
-  toast(`Import ${file.name} selesai`);
+  toast(tr(`Import ${file.name} selesai`, `Import ${file.name} done`));
 }
 
 // ---------- event ----------
@@ -573,7 +600,8 @@ window.addEventListener('hashchange', () => {
   if (next.get('s')) autoLogin(next);
 });
 
-const hash = new URLSearchParams(location.hash.slice(1));
+applyLang();
+const hash = initialHash;
 if (hash.get('s')) autoLogin(hash);
 else if (state.token && state.info) enterMain().catch(() => logout(true));
 else renderSaved();

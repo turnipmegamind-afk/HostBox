@@ -1,5 +1,20 @@
 # Riwayat perubahan
 
+## [0.7.3] - 2026-12-23
+
+### Ditambahkan
+- **Adminer berbahasa Inggris**: antarmuka dan pesan kesalahan Adminer kini mengikuti bahasa aplikasi.
+  Tautan Buka mengirim bahasa yang dipilih, dan Adminer menyimpannya selama halaman terbuka.
+- **Gambar menu WhatsApp untuk bot script**: menu Alat bot kini menulis `data/menu.jpg` ke folder
+  script bot WhatsApp yang dipilih di halaman Bot, bukan hanya ke bot bawaan.
+
+### Diubah
+- Tombol "Jadikan utama" dihapus dari halaman Impor script dan disembunyikan untuk script di Program
+  latar. Script lama yang sempat dijadikan utama tidak lagi tampil sebagai program utama di Beranda.
+- Riwayat versi di Tentang diperbarui sampai 0.7.3, dan kredit dilengkapi dengan libtalloc,
+  libandroid-shmem, mysql2, pg, long, serta Okio.
+- Catatan rilis GitHub memakai seluruh isi CHANGELOG seperti sebelum migrasi paket.
+
 ## [0.7.2] - 2026-12-23
 
 ### Diperbaiki

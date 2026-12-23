@@ -144,8 +144,10 @@ const postgres = {
     if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
     return "'" + String(v).replace(/'/g, "''") + "'";
   },
-  async createTableDDL() {
-    return '-- Struktur tabel PostgreSQL tidak disertakan. Gunakan pg_dump --schema-only bila perlu.';
+  async createTableDDL(conn, db, schema, name, lang) {
+    return lang === 'en'
+      ? '-- PostgreSQL table structure is not included. Use pg_dump --schema-only if needed.'
+      : '-- Struktur tabel PostgreSQL tidak disertakan. Gunakan pg_dump --schema-only bila perlu.';
   },
 };
 

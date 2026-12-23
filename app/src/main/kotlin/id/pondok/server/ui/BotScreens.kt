@@ -1,5 +1,6 @@
 package id.pondok.server.ui
 
+import id.pondok.server.UiPrefs
 import id.pondok.server.tr
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,12 +16,17 @@ fun BotToolsScreen(vm: MainViewModel) = Page {
     val workers by vm.workers.collectAsStateWithLifecycle()
     val schedules by vm.schedules.collectAsStateWithLifecycle()
     var report by remember { mutableStateOf("") }
+    var version by remember { mutableIntStateOf(0) }
+    val waProfile = workers.firstOrNull { it.id == UiPrefs.waProfileId && it.directory.startsWith("/root/scripts/") }
+    val menuPath = if (waProfile != null) "${waProfile.directory}/data/menu.jpg" else "/root/bots/whatsapp/data/menu.jpg"
+    val currentMenuPath by rememberUpdatedState(menuPath)
     val media = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) vm.io {
-            val target = vm.paths.guest("/root/bots/whatsapp/data/menu.jpg")
+            val target = vm.paths.guest(currentMenuPath)
             target.parentFile?.mkdirs()
             context.contentResolver.openInputStream(uri)!!.use { input -> target.outputStream().use { input.copyTo(it) } }
             report = tr("Gambar menu berhasil diganti", "Menu image replaced")
+            version++
         }
     }
     Section(tr("Diagnosis", "Diagnostics")) {
@@ -42,14 +48,16 @@ fun BotToolsScreen(vm: MainViewModel) = Page {
         schedules.forEach { s -> Text("${workers.firstOrNull { it.id == s.workerId }?.name}: ${s.wakeMinute / 60}:${"%02d".format(s.wakeMinute % 60)} - ${s.sleepMinute / 60}:${"%02d".format(s.sleepMinute % 60)}") }
     }
     Section(tr("Gambar menu WhatsApp", "WhatsApp menu image")) {
-        var version by remember { mutableIntStateOf(0) }
-        val image = remember(report, version) {
-            if (vm.paths.installed) runCatching { vm.paths.guest("/root/bots/whatsapp/data/menu.jpg") }.getOrNull()?.takeIf { it.isFile } else null
+        val image = remember(version, menuPath) {
+            if (vm.paths.installed) runCatching { vm.paths.guest(menuPath) }.getOrNull()?.takeIf { it.isFile } else null
         }
+        Text(tr("Berlaku untuk bot: ${waProfile?.name ?: "Bawaan HostBox"}", "Applies to bot: ${waProfile?.name ?: "HostBox built-in"}"))
+        if (waProfile != null) Text(tr("Disimpan sebagai data/menu.jpg di folder script.", "Saved as data/menu.jpg inside the script folder."))
         Text(if (image != null) tr("Gambar terpasang (${image.length() / 1024} KB)", "Image set (${image.length() / 1024} KB)") else tr("Belum ada gambar", "No image yet"))
-        Text(tr("Hanya berlaku untuk bot bawaan, bukan bot yang Anda impor sendiri.", "Applies only to the built-in bot, not bots you import yourself."))
         Buttons {
-            Button({ media.launch(arrayOf("image/jpeg")) }, enabled = vm.paths.installed) { Text(tr("Pilih gambar JPG", "Choose JPG image")) }
+            Button({ media.launch(arrayOf("image/jpeg")) }, enabled = vm.paths.installed && (waProfile == null || vm.paths.guest(waProfile.directory).isDirectory)) {
+                Text(tr("Pilih gambar JPG", "Choose JPG image"))
+            }
             if (image != null) OutlinedButton({ image.delete(); version++ }) { Text(tr("Hapus gambar", "Remove image")) }
         }
     }

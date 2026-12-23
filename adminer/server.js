@@ -33,6 +33,8 @@ setInterval(() => {
 }, 60 * 1000).unref();
 
 // ---------- helper ----------
+const tr = (lang, id, en) => (lang === 'en' ? en : id);
+
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -55,13 +57,13 @@ function readBody(req) {
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) { reject(new HttpError(413, 'Data terlalu besar (maks 25 MB)')); req.destroy(); }
+      if (size > MAX_BODY) { reject(new HttpError(413, tr(req.lang, 'Data terlalu besar (maks 25 MB)', 'Data too large (max 25 MB)'))); req.destroy(); }
       else chunks.push(c);
     });
     req.on('end', () => {
       if (!chunks.length) return resolve({});
       try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
-      catch { reject(new HttpError(400, 'JSON tidak valid')); }
+      catch { reject(new HttpError(400, tr(req.lang, 'JSON tidak valid', 'Invalid JSON'))); }
     });
     req.on('error', reject);
   });
@@ -69,7 +71,7 @@ function readBody(req) {
 
 function getSession(req) {
   const s = sessions.get(req.headers['x-session'] || '');
-  if (!s) throw new HttpError(401, 'Sesi habis, silakan hubungkan ulang');
+  if (!s) throw new HttpError(401, tr(req.lang, 'Sesi habis, silakan hubungkan ulang', 'Session expired, please connect again'));
   s.last = Date.now();
   return s;
 }
@@ -79,8 +81,8 @@ async function withConn(s, db, fn) {
   try { return await fn(conn); } finally { conn.close(); }
 }
 
-function need(v, name) {
-  if (v === undefined || v === null || v === '') throw new HttpError(400, `Parameter "${name}" wajib diisi`);
+function need(v, name, lang) {
+  if (v === undefined || v === null || v === '') throw new HttpError(400, tr(lang, `Parameter "${name}" wajib diisi`, `Parameter "${name}" is required`));
   return v;
 }
 
@@ -93,9 +95,9 @@ async function getColumns(s, conn, db, schema, table) {
   }));
 }
 
-function whereByPk(eng, pk, startIdx) {
+function whereByPk(eng, pk, startIdx, lang) {
   const keys = Object.keys(pk || {});
-  if (!keys.length) throw new HttpError(400, 'Tabel ini tidak punya primary key, baris tidak bisa diubah dari sini');
+  if (!keys.length) throw new HttpError(400, tr(lang, 'Tabel ini tidak punya primary key, baris tidak bisa diubah dari sini', 'This table has no primary key, so rows cannot be changed here'));
   const parts = keys.map((k, i) => `${eng.quote(k)} = ${eng.ph(startIdx + i)}`);
   return { sql: parts.join(' AND '), values: keys.map((k) => pk[k]) };
 }
@@ -120,10 +122,10 @@ async function openSession(eng, cfg) {
 }
 
 /** Membaca user & password root MariaDB yang dibuat HostBox di /root/.my.cnf. */
-function readMyCnf() {
+function readMyCnf(lang) {
   let text;
   try { text = fs.readFileSync(MARIADB_CNF, 'utf8'); }
-  catch { throw new HttpError(400, 'MariaDB belum pernah dijalankan. Nyalakan dulu lewat menu Layanan.'); }
+  catch { throw new HttpError(400, tr(lang, 'MariaDB belum pernah dijalankan. Nyalakan dulu lewat menu Layanan.', 'MariaDB has never been started. Start it first from the Services menu.')); }
   const out = { user: 'root', password: '' };
   let inClient = false;
   for (const raw of text.split(/\r?\n/)) {
@@ -137,30 +139,31 @@ function readMyCnf() {
 }
 
 /** Tiket = HMAC-SHA256(kunci, "waktu:engine"), berlaku 2 menit dan hanya sekali pakai. */
-function checkTicket(engine, t, sig) {
-  if (!HOSTBOX_KEY) throw new HttpError(403, 'Masuk otomatis hanya tersedia saat Adminer dijalankan dari HostBox');
+function checkTicket(engine, t, sig, lang) {
+  if (!HOSTBOX_KEY) throw new HttpError(403, tr(lang, 'Masuk otomatis hanya tersedia saat Adminer dijalankan dari HostBox', 'Automatic sign-in is only available when Adminer runs from HostBox'));
   const now = Math.floor(Date.now() / 1000);
   if (!Number.isInteger(t) || Math.abs(now - t) > TICKET_TTL) {
-    throw new HttpError(403, 'Tautan sudah kedaluwarsa. Buka lagi dari menu Database di HostBox.');
+    throw new HttpError(403, tr(lang, 'Tautan sudah kedaluwarsa. Buka lagi dari menu Database di HostBox.', 'This link has expired. Open it again from the Database menu in HostBox.'));
   }
   const expected = crypto.createHmac('sha256', HOSTBOX_KEY).update(`${t}:${engine}`).digest();
   const given = Buffer.from(/^[0-9a-f]{64}$/.test(sig) ? sig : '', 'hex');
   if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
-    throw new HttpError(403, 'Tautan masuk tidak valid');
+    throw new HttpError(403, tr(lang, 'Tautan masuk tidak valid', 'Invalid sign-in link'));
   }
-  if (usedTickets.has(sig)) throw new HttpError(403, 'Tautan ini sudah dipakai. Buka lagi dari menu Database di HostBox.');
+  if (usedTickets.has(sig)) throw new HttpError(403, tr(lang, 'Tautan ini sudah dipakai. Buka lagi dari menu Database di HostBox.', 'This link has already been used. Open it again from the Database menu in HostBox.'));
   usedTickets.set(sig, Date.now() + TICKET_TTL * 2000);
 }
 
 // ---------- API ----------
 const api = {
   async 'POST /api/connect'(req, body) {
+    const lang = req.lang;
     const eng = engines[body.engine];
-    if (!eng) throw new HttpError(400, 'Engine tidak dikenal');
+    if (!eng) throw new HttpError(400, tr(lang, 'Engine tidak dikenal', 'Unknown engine'));
     const cfg = {
       host: body.host || '127.0.0.1',
       port: Number(body.port) || eng.defaultPort,
-      user: need(body.user, 'user'),
+      user: need(body.user, 'user', lang),
       password: body.password || '',
       database: body.database || '',
     };
@@ -168,18 +171,19 @@ const api = {
   },
 
   async 'POST /api/auto'(req, body) {
+    const lang = req.lang;
     const eng = engines[body.engine];
-    if (!eng) throw new HttpError(400, 'Engine tidak dikenal');
-    checkTicket(eng.name, Number(body.t), String(body.s || ''));
+    if (!eng) throw new HttpError(400, tr(lang, 'Engine tidak dikenal', 'Unknown engine'));
+    checkTicket(eng.name, Number(body.t), String(body.s || ''), lang);
     const cfg = eng.name === 'mariadb'
-      ? { host: MARIADB_SOCKET, port: eng.defaultPort, ...readMyCnf(), database: '' }
+      ? { host: MARIADB_SOCKET, port: eng.defaultPort, ...readMyCnf(lang), database: '' }
       : { host: PG_SOCKET_DIR, port: eng.defaultPort, user: 'postgres', password: '', database: '' };
     try {
       return await openSession(eng, cfg);
     } catch (err) {
       if (err instanceof HttpError) throw err;
       const label = eng.name === 'mariadb' ? 'MariaDB' : 'PostgreSQL';
-      throw new HttpError(400, `${label} belum berjalan atau menolak akses. Nyalakan dulu lewat menu Layanan.\n(${err.message})`);
+      throw new HttpError(400, tr(lang, `${label} belum berjalan atau menolak akses. Nyalakan dulu lewat menu Layanan.\n(${err.message})`, `${label} is not running or refused access. Start it first from the Services menu.\n(${err.message})`));
     }
   },
 
@@ -202,7 +206,7 @@ const api = {
 
   async 'GET /api/tables'(req, body, q) {
     const s = getSession(req);
-    const db = need(q.get('db'), 'db');
+    const db = need(q.get('db'), 'db', req.lang);
     return withConn(s, db, async (c) => {
       const [r] = await c.query(s.eng.sql.tables, s.eng.tablesParams(db));
       return {
@@ -213,16 +217,16 @@ const api = {
 
   async 'GET /api/structure'(req, body, q) {
     const s = getSession(req);
-    const db = need(q.get('db'), 'db');
-    const table = need(q.get('table'), 'table');
+    const db = need(q.get('db'), 'db', req.lang);
+    const table = need(q.get('table'), 'table', req.lang);
     return withConn(s, db, async (c) => ({ columns: await getColumns(s, c, db, q.get('schema'), table) }));
   },
 
   async 'GET /api/rows'(req, body, q) {
     const s = getSession(req);
     const e = s.eng;
-    const db = need(q.get('db'), 'db');
-    const table = need(q.get('table'), 'table');
+    const db = need(q.get('db'), 'db', req.lang);
+    const table = need(q.get('table'), 'table', req.lang);
     const schema = q.get('schema');
     const limit = Math.min(Math.max(Number(q.get('limit')) || 50, 1), 500);
     const page = Math.max(Number(q.get('page')) || 1, 1);
@@ -242,7 +246,7 @@ const api = {
 
   async 'POST /api/query'(req, body) {
     const s = getSession(req);
-    const sql = need(String(body.sql || '').trim(), 'sql');
+    const sql = need(String(body.sql || '').trim(), 'sql', req.lang);
     return withConn(s, body.db || null, async (c) => {
       const t0 = Date.now();
       const results = await c.query(sql);
@@ -262,11 +266,11 @@ const api = {
   async 'POST /api/row/insert'(req, body) {
     const s = getSession(req);
     const e = s.eng;
-    const db = need(body.db, 'db');
+    const db = need(body.db, 'db', req.lang);
     const values = body.values || {};
     const keys = Object.keys(values);
     return withConn(s, db, async (c) => {
-      const t = e.table(db, body.schema, need(body.table, 'table'));
+      const t = e.table(db, body.schema, need(body.table, 'table', req.lang));
       const sql = keys.length
         ? `INSERT INTO ${t} (${keys.map(e.quote).join(', ')}) VALUES (${keys.map((k, i) => e.ph(i + 1)).join(', ')})`
         : (e.name === 'mariadb' ? `INSERT INTO ${t} () VALUES ()` : `INSERT INTO ${t} DEFAULT VALUES`);
@@ -278,14 +282,14 @@ const api = {
   async 'POST /api/row/update'(req, body) {
     const s = getSession(req);
     const e = s.eng;
-    const db = need(body.db, 'db');
+    const db = need(body.db, 'db', req.lang);
     const changes = body.changes || {};
     const keys = Object.keys(changes);
     if (!keys.length) return { affected: 0 };
     return withConn(s, db, async (c) => {
-      const t = e.table(db, body.schema, need(body.table, 'table'));
+      const t = e.table(db, body.schema, need(body.table, 'table', req.lang));
       const set = keys.map((k, i) => `${e.quote(k)} = ${e.ph(i + 1)}`).join(', ');
-      const w = whereByPk(e, body.pk, keys.length + 1);
+      const w = whereByPk(e, body.pk, keys.length + 1, req.lang);
       const sql = `UPDATE ${t} SET ${set} WHERE ${w.sql}${e.limitOne}`;
       const [r] = await c.query(sql, [...keys.map((k) => changes[k]), ...w.values]);
       return { affected: r.affected };
@@ -295,10 +299,10 @@ const api = {
   async 'POST /api/row/delete'(req, body) {
     const s = getSession(req);
     const e = s.eng;
-    const db = need(body.db, 'db');
+    const db = need(body.db, 'db', req.lang);
     return withConn(s, db, async (c) => {
-      const t = e.table(db, body.schema, need(body.table, 'table'));
-      const w = whereByPk(e, body.pk, 1);
+      const t = e.table(db, body.schema, need(body.table, 'table', req.lang));
+      const w = whereByPk(e, body.pk, 1, req.lang);
       const [r] = await c.query(`DELETE FROM ${t} WHERE ${w.sql}${e.limitOne}`, w.values);
       return { affected: r.affected };
     });
@@ -307,19 +311,20 @@ const api = {
   async 'POST /api/export'(req, body) {
     const s = getSession(req);
     const e = s.eng;
-    const db = need(body.db, 'db');
-    const table = need(body.table, 'table');
+    const lang = req.lang;
+    const db = need(body.db, 'db', lang);
+    const table = need(body.table, 'table', lang);
     const format = body.format === 'sql' ? 'sql' : 'csv';
     return withConn(s, db, async (c) => {
       const t = e.table(db, body.schema, table);
       const [r] = await c.query(`SELECT * FROM ${t}`);
       if (format === 'csv') return { raw: toCSV(r.columns, r.rows), type: 'text/csv', file: `${table}.csv` };
       const lines = [
-        `-- Ekspor dari Adminer HostBox (${e.name})`,
-        `-- Database: ${db}  Tabel: ${table}  Baris: ${r.rows.length}`,
-        `-- Waktu: ${new Date().toISOString()}`,
+        tr(lang, `-- Ekspor dari Adminer HostBox (${e.name})`, `-- Export from Adminer HostBox (${e.name})`),
+        tr(lang, `-- Database: ${db}  Tabel: ${table}  Baris: ${r.rows.length}`, `-- Database: ${db}  Table: ${table}  Rows: ${r.rows.length}`),
+        tr(lang, `-- Waktu: ${new Date().toISOString()}`, `-- Time: ${new Date().toISOString()}`),
         '',
-        await e.createTableDDL(c, db, body.schema, table),
+        await e.createTableDDL(c, db, body.schema, table, lang),
         '',
       ];
       const cols = r.columns.map(e.quote).join(', ');
@@ -350,10 +355,11 @@ function serveStatic(req, res, pathname) {
 // ---------- server ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://local');
+  req.lang = (req.headers['x-lang'] === 'en' || url.searchParams.get('lang') === 'en') ? 'en' : 'id';
   const handler = api[`${req.method} ${url.pathname}`];
   if (!handler) {
     if (req.method === 'GET' && !url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
-    return send(res, 404, { error: 'Endpoint tidak ditemukan' });
+    return send(res, 404, { error: tr(req.lang, 'Endpoint tidak ditemukan', 'Endpoint not found') });
   }
   try {
     const body = req.method === 'POST' ? await readBody(req) : {};
