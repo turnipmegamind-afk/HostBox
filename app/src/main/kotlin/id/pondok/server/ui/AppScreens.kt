@@ -153,7 +153,8 @@ fun WorkersScreen(vm: MainViewModel) = Page {
     var exportId by remember { mutableStateOf(0L) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
         if (uri != null) vm.io {
-            context.contentResolver.openOutputStream(uri)!!.use { out -> vm.controller.host.log("worker-$exportId").inputStream().use { it.copyTo(out) } }
+            val out = context.contentResolver.openOutputStream(uri) ?: error(tr("Gagal menyimpan log", "Could not save the log"))
+            out.use { stream -> vm.controller.host.log("worker-$exportId").inputStream().use { it.copyTo(stream) } }
         }
     }
 
@@ -227,7 +228,7 @@ fun ScriptsScreen(vm: MainViewModel) = Page {
         if (uri != null) vm.controller.submit(tr("Mengimpor script $name", "Importing script $name")) {
             val label = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
-            val input = context.contentResolver.openInputStream(uri)!!
+            val input = context.contentResolver.openInputStream(uri) ?: error(tr("Gagal membuka berkas", "Could not open the file"))
             vm.dao.allWorkers().firstOrNull { it.directory == vm.scripts.directory(name) }?.let { vm.controller.setWorker(it.id, false) }
             val worker = if (label.endsWith(".js", ignoreCase = true)) vm.scripts.importJs(name, input) else vm.scripts.importZip(name, input, clean)
             if (!vm.scripts.useBundledModules(worker)) vm.controller.npmInstallNow(worker)
@@ -281,9 +282,9 @@ fun ScriptsScreen(vm: MainViewModel) = Page {
         Buttons { Text(tr("Instalasi bersih", "Clean install")); Switch(clean, { clean = it }) }
         Text(if (clean) tr("Seluruh isi lama dengan nama ini akan dihapus terlebih dahulu, termasuk sesi dan data.", "Everything stored under this name is deleted first, including sessions and data.")
             else tr("Kode akan diperbarui, sedangkan sesi dan data lama tetap dipertahankan.", "The code is updated; existing sessions and data are kept."))
-        if (clean) ConfirmButton(tr("Pilih berkas", "Choose file"), tr("Folder script ini, termasuk sesi dan data, akan dihapus terlebih dahulu.", "This script's folder, including sessions and data, will be deleted first.")) { picker.launch(arrayOf("*/*")) }
+        if (clean) ConfirmButton(tr("Pilih berkas", "Choose file"), tr("Folder script ini, termasuk sesi dan data, akan dihapus terlebih dahulu.", "This script's folder, including sessions and data, will be deleted first."), enabled = Validate.isName(name)) { picker.launch(arrayOf("*/*")) }
         else Button({ picker.launch(arrayOf("*/*")) }, enabled = Validate.isName(name)) { Text(tr("Pilih berkas", "Choose file")) }
-        if (clean) ConfirmButton(tr("Pilih folder", "Choose folder"), tr("Folder script ini, termasuk sesi dan data, akan dihapus terlebih dahulu.", "This script's folder, including sessions and data, will be deleted first.")) { folder.launch(null) }
+        if (clean) ConfirmButton(tr("Pilih folder", "Choose folder"), tr("Folder script ini, termasuk sesi dan data, akan dihapus terlebih dahulu.", "This script's folder, including sessions and data, will be deleted first."), enabled = Validate.isName(name)) { folder.launch(null) }
         else OutlinedButton({ folder.launch(null) }, enabled = Validate.isName(name)) { Text(tr("Pilih folder", "Choose folder")) }
     }
 }

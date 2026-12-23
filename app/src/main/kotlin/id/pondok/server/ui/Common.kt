@@ -1,14 +1,18 @@
 package id.pondok.server.ui
 
 import id.pondok.server.tr
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,8 +44,30 @@ fun Page(content: @Composable ColumnScope.() -> Unit) =
 
 @Composable
 fun Section(title: String, content: @Composable ColumnScope.() -> Unit) = Panel {
-    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     content()
+}
+
+/** A lightweight collapsible card; collapsed content is not composed, so long pages stay cheap. */
+@Composable
+fun Fold(title: String, subtitle: String? = null, startOpen: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    var open by remember { mutableStateOf(startOpen) }
+    Column(
+        Modifier.fillMaxWidth().brutal(Hb.Card, Hb.Edge, Hb.Shade).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { open = !open },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (subtitle != null) Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            }
+            Text(if (open) "▾" else "▸", fontWeight = FontWeight.Black, fontSize = 18.sp)
+        }
+        if (open) content()
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -55,9 +81,9 @@ fun Field(label: String, value: String, onChange: (String) -> Unit, lines: Int =
 
 /** A button that asks before running a destructive or risky action. */
 @Composable
-fun ConfirmButton(label: String, warning: String, onConfirm: () -> Unit) {
+fun ConfirmButton(label: String, warning: String, enabled: Boolean = true, onConfirm: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    OutlinedButton({ open = true }) { Text(label) }
+    OutlinedButton({ open = true }, enabled = enabled) { Text(label) }
     if (open) AlertDialog(
         onDismissRequest = { open = false }, title = { Text(label) }, text = { Text(warning) },
         confirmButton = { TextButton({ open = false; onConfirm() }) { Text(tr("Lanjutkan", "Continue")) } },

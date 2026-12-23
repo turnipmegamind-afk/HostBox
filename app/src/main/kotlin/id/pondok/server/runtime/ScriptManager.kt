@@ -107,8 +107,15 @@ class ScriptManager(private val context: Context, private val paths: RuntimePath
     private suspend fun install(name: String, source: File, clean: Boolean, guestDir: String): Worker {
         check(paths.installed) { tr("Debian belum terpasang", "Debian is not installed") }
         val target = paths.guest(guestDir)
+        val savedMenu = if (clean) null else savedMenu(guestDir)
         if (clean) target.deleteRecursivelySafe()
         copyInto(source, guestDir, "")
+        if (savedMenu != null) {
+            val (relative, bytes) = savedMenu
+            val file = paths.guest("$guestDir/$relative")
+            file.parentFile?.mkdirs()
+            file.writeBytes(bytes)
+        }
         val manifest = paths.guest("$guestDir/package.json")
         if (!manifest.exists() && paths.guest("$guestDir/index.js").exists()) {
             manifest.writeText("{\n  \"name\": \"$name\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"main\": \"index.js\"\n}\n")
@@ -117,6 +124,15 @@ class ScriptManager(private val context: Context, private val paths: RuntimePath
         val worker = existing ?: Worker(name = name, directory = guestDir, command = "node index.js")
         val id = dao.save(worker)
         return if (existing != null) existing else worker.copy(id = id)
+    }
+
+    /** A custom menu image survives a normal script update even when the ZIP ships its own. */
+    private fun savedMenu(guestDir: String): Pair<String, ByteArray>? {
+        val root = runCatching { paths.guest(guestDir) }.getOrNull() ?: return null
+        val relative = MenuImages.existing(root) ?: return null
+        val file = File(root, relative)
+        if (!file.isFile || file.length() > (20L shl 20)) return null
+        return relative to (runCatching { file.readBytes() }.getOrNull() ?: return null)
     }
 
     private fun copyInto(source: File, guestDir: String, relative: String) {

@@ -94,7 +94,8 @@ fun FilesScreen(vm: MainViewModel) {
             for (uri in uris) {
                 val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: tr("berkas", "file")
-                vm.files.import(dir, name.replace('/', '_'), context.contentResolver.openInputStream(uri)!!)
+                val input = context.contentResolver.openInputStream(uri) ?: error(tr("Gagal membuka ${name}", "Could not open ${name}"))
+                vm.files.import(dir, name.replace('/', '_'), input)
             }
             vm.controller.message.value = tr("${uris.size} berkas berhasil ditambahkan", "${uris.size} files added")
         }
@@ -108,7 +109,8 @@ fun FilesScreen(vm: MainViewModel) {
     val download = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
         val entry = downloading
         if (uri != null && entry != null) act {
-            vm.files.export(entry.path, context.contentResolver.openOutputStream(uri)!!)
+            val out = context.contentResolver.openOutputStream(uri) ?: error(tr("Gagal menyimpan ${entry.name}", "Could not save ${entry.name}"))
+            vm.files.export(entry.path, out)
             vm.controller.message.value = tr("${entry.name} berhasil disimpan ke perangkat", "${entry.name} saved to your phone")
         }
     }

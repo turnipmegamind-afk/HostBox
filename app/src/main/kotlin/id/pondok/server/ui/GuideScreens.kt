@@ -34,6 +34,8 @@ private val topicsId: List<Pair<String, String>> = listOf(
 
         Script yang sudah pernah dipasangkan lewat terminal langsung terdeteksi tersambung, jadi cukup nyalakan sakelar Aktifkan.
 
+        Gambar menu bot dapat diganti di Lainnya > Alat bot. HostBox mencari lokasi gambar yang dibaca script, dan bot yang sedang aktif dimulai ulang otomatis setelah gambar diganti.
+
         Penting: bot ini menggunakan pustaka tidak resmi. Penggunaannya melanggar ketentuan WhatsApp dan nomor dapat diblokir. Gunakan nomor cadangan, bukan nomor utama.
     """,
     "Bot Telegram" to """
@@ -160,6 +162,8 @@ private val topicsEn: List<Pair<String, String>> = listOf(
 
         A script you already paired from the terminal is detected as connected, so you only need to flip the Turn on switch.
 
+        Change the bot's menu image in More > Bot tools. HostBox finds the image location the script reads, and restarts a running bot automatically after the image changes.
+
         Important: this bot uses an unofficial library. That breaks WhatsApp's terms and the number may be banned. Use a spare number, not your main one.
     """,
     "Telegram bot" to """
@@ -279,9 +283,21 @@ private fun Topic(title: String, body: String, startOpen: Boolean) {
 
 @Composable
 fun GuideScreen() = Page {
-    Heading(tr("Panduan", "Guide"), tr("Ketuk judul untuk membuka penjelasannya.", "Tap a title to read more."))
+    Heading(tr("Panduan", "Guide"), tr("Ketuk grup lalu judul untuk membuka penjelasannya.", "Tap a group, then a title, to read more."))
     val topics = if (Lang.english) topicsEn else topicsId
-    topics.forEachIndexed { index, (title, body) -> Topic(title, body, startOpen = index == 0) }
+    val groups = listOf(
+        tr("Dasar", "Basics") to listOf(0, 1, 4, 5, 6),
+        tr("Bot & otomasi", "Bots & automation") to listOf(2, 3, 10, 11),
+        tr("Server & data", "Server & data") to listOf(7, 8, 9, 12, 13, 14, 15),
+        tr("Perawatan & keamanan", "Maintenance & security") to listOf(16, 17, 18, 19),
+    )
+    groups.forEachIndexed { index, (title, members) ->
+        Fold(title, tr("${members.size} topik", "${members.size} topics"), startOpen = index == 0) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                members.forEach { i -> topics.getOrNull(i)?.let { (name, body) -> Topic(name, body, startOpen = false) } }
+            }
+        }
+    }
 }
 
 private fun credits(): List<Pair<String, String>> = listOf(
@@ -317,18 +333,22 @@ fun AboutScreen() = Page {
         Text(tr("Tanpa telemetri, tanpa iklan, dan tanpa akun. Data Anda hanya tersimpan di HP ini.",
             "No telemetry, no ads, and no account. Your data stays on this phone."))
     }
-    Text(tr("Kredit perangkat lunak pihak ketiga", "Third-party software credits"), fontWeight = FontWeight.Black, fontSize = 16.sp)
-    credits().forEach { (name, detail) ->
-        Panel {
-            Text(name, fontWeight = FontWeight.Bold)
-            Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val thirdParty = credits()
+    Fold(tr("Kredit perangkat lunak pihak ketiga", "Third-party software credits"), tr("${thirdParty.size} komponen", "${thirdParty.size} components"), startOpen = false) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            thirdParty.forEach { (name, detail) ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(name, fontWeight = FontWeight.Bold)
+                    Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
     Text(tr(
         "Terima kasih kepada seluruh pengembang perangkat lunak di atas. HostBox tidak berafiliasi dengan WhatsApp, Telegram, Cloudflare, maupun Debian.",
         "Thanks to everyone behind the software above. HostBox is not affiliated with WhatsApp, Telegram, Cloudflare, or Debian."
     ), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Section(tr("Riwayat versi", "Version history")) {
+    Fold(tr("Riwayat versi", "Version history"), startOpen = false) {
         Text(tr(
             "0.7.3: Adminer tersedia dalam bahasa Inggris, pilihan script utama dihapus, riwayat versi dan kredit diperbarui, dan gambar menu WhatsApp bisa dipakai untuk bot script.\n" +
                 "0.7.2: status program dan layanan lebih andal, bot tidak berjalan ganda, kode pairing disamarkan, akses Keystore dipindah ke latar belakang, jadwal tidur hemat baterai, dan perbaikan tunnel serta bot JS.\n" +

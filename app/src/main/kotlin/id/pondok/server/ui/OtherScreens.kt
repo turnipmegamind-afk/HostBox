@@ -28,14 +28,16 @@ fun LogsScreen(vm: MainViewModel) = Page {
     var selected by remember { mutableStateOf("apt") }
     var lines by remember { mutableIntStateOf(50) }
     var menu by remember { mutableStateOf(false) }
-    var version by remember { mutableIntStateOf(0) }
     val audit by vm.audit.collectAsStateWithLifecycle()
-    val ids = remember(version) { vm.paths.logs.listFiles().orEmpty().filter { it.name.endsWith(".log") }.map { it.name.removeSuffix(".log") }.sorted() }
+    val ids by rememberPolled(vm, "log-ids", emptyList(), 2000) {
+        vm.paths.logs.listFiles().orEmpty().filter { it.name.endsWith(".log") }.map { it.name.removeSuffix(".log") }.sorted()
+    }
     val export = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri: android.net.Uri? ->
         if (uri != null) vm.io {
-            context.contentResolver.openOutputStream(uri)!!.use { out -> vm.controller.host.log(selected).takeIf { it.isFile }?.inputStream()?.use { it.copyTo(out) } }
+            val out = context.contentResolver.openOutputStream(uri) ?: error(tr("Gagal menyimpan log", "Could not save the log"))
+            out.use { stream -> vm.controller.host.log(selected).takeIf { it.isFile }?.inputStream()?.use { it.copyTo(stream) } }
             vm.controller.message.value = tr("Log berhasil disimpan", "Log saved")
         }
     }
@@ -50,7 +52,7 @@ fun LogsScreen(vm: MainViewModel) = Page {
             }
         }
         OutlinedButton({ export.launch("$selected.log") }) { Text(tr("Ekspor", "Export")) }
-        ConfirmButton(tr("Hapus log", "Clear log"), tr("Log $selected akan dihapus secara permanen.", "The $selected log will be permanently deleted.")) { vm.controller.host.clearLog(selected); version++ }
+        ConfirmButton(tr("Hapus log", "Clear log"), tr("Log $selected akan dihapus secara permanen.", "The $selected log will be permanently deleted.")) { vm.controller.host.clearLog(selected) }
     }
     LogView(vm.controller.host, selected, lines)
     Section(tr("Riwayat aktivitas", "Activity history")) { audit.forEach { Text("${DateFormat.getDateTimeInstance().format(Date(it.time))}  ${it.action}") } }
@@ -143,14 +145,14 @@ fun SettingsScreen(vm: MainViewModel) = Page {
     val app by vm.app.collectAsStateWithLifecycle()
     val runtime by vm.runtime.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
-    Section(tr("Bahasa", "Language")) {
+    Fold(tr("Bahasa & tema", "Language & theme"), startOpen = true) {
+        Text(tr("Bahasa", "Language"), style = MaterialTheme.typography.titleSmall)
         Text(tr("Pilih bahasa tampilan aplikasi.", "Choose the app's display language."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Buttons {
             FilterChip(!Lang.english, { Lang.set(context, false) }, { Text("Bahasa Indonesia") })
             FilterChip(Lang.english, { Lang.set(context, true) }, { Text("English") })
         }
-    }
-    Section(tr("Tema", "Theme")) {
+        Text(tr("Tema", "Theme"), style = MaterialTheme.typography.titleSmall)
         Text(tr("Otomatis mengikuti mode gelap di pengaturan HP.", "Automatic follows the phone's dark mode setting."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Buttons {
             FilterChip(UiPrefs.theme == AppTheme.SYSTEM, { UiPrefs.setTheme(context, AppTheme.SYSTEM) }, { Text(tr("Otomatis", "Automatic")) })
@@ -158,7 +160,7 @@ fun SettingsScreen(vm: MainViewModel) = Page {
             FilterChip(UiPrefs.theme == AppTheme.DARK, { UiPrefs.setTheme(context, AppTheme.DARK) }, { Text(tr("Gelap", "Dark")) })
         }
     }
-    Section(tr("Tampilan terminal", "Terminal appearance")) {
+    Fold(tr("Tampilan terminal", "Terminal appearance"), startOpen = false) {
         Text(tr("Pilih paket warna. Semua terminal langsung ikut berganti.", "Pick a color set. Every terminal switches right away."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Buttons {
             FilterChip(UiPrefs.terminalPreset == "auto", { UiPrefs.setTerminalPreset(context, "auto") }, { Text(tr("Ikuti tema", "Match theme")) })
@@ -190,14 +192,13 @@ fun SettingsScreen(vm: MainViewModel) = Page {
             steps = UiPrefs.MAX_FONT - UiPrefs.MIN_FONT - 1,
         )
     }
-    Section(tr("Mulai otomatis saat perangkat menyala", "Start automatically at boot")) {
+    Fold(tr("Server & perangkat", "Server & device"), startOpen = false) {
+        Text(tr("Mulai otomatis saat perangkat menyala", "Start automatically at boot"), style = MaterialTheme.typography.titleSmall)
         Switch(app?.startOnBoot == true, { value -> vm.io { vm.settings.setApp(app!!.copy(startOnBoot = value)) } })
-    }
-    Section(tr("Akses jaringan lokal (LAN)", "Local network access (LAN)")) {
+        Text(tr("Akses jaringan lokal (LAN)", "Local network access (LAN)"), style = MaterialTheme.typography.titleSmall)
         Text(tr("Jika nonaktif, layanan hanya dapat diakses dari perangkat ini (localhost). Perubahan berlaku setelah layanan dimulai ulang.", "When off, services are only reachable from this phone (localhost). Takes effect after the service restarts."))
         Switch(runtime.lanAccess, { value -> vm.io { vm.settings.setRuntime(runtime.copy(lanAccess = value)) } })
-    }
-    Section(tr("Mode root: ", "Root mode: ") + if (runtime.rootMode) tr("aktif", "on") else tr("nonaktif", "off")) {
+        Text(tr("Mode root: ", "Root mode: ") + if (runtime.rootMode) tr("aktif", "on") else tr("nonaktif", "off"), style = MaterialTheme.typography.titleSmall)
         ConfirmButton(if (runtime.rootMode) tr("Nonaktifkan", "Turn off") else tr("Aktifkan", "Turn on"), tr("Semua proses akan dihentikan. Mode root menjalankan perintah sebagai root asli, dan berkas yang dibuat mungkin tidak dapat dikelola dalam mode tanpa root.", "All processes will be stopped. Root mode runs commands as real root, and files it creates may not be manageable in non-root mode.")) {
             vm.controller.submit(tr("Mengganti mode", "Switching mode")) {
                 // Only check for root when turning it on; turning it off must always work.
@@ -206,6 +207,6 @@ fun SettingsScreen(vm: MainViewModel) = Page {
                 vm.settings.setRuntime(runtime.copy(rootMode = !runtime.rootMode))
             }
         }
+        Text(tr("Agar server tetap stabil, nonaktifkan optimasi baterai untuk aplikasi ini di pengaturan Android.", "For a stable server, turn off battery optimization for this app in Android settings."))
     }
-    Text(tr("Agar server tetap stabil, nonaktifkan optimasi baterai untuk aplikasi ini di pengaturan Android.", "For a stable server, turn off battery optimization for this app in Android settings."))
 }

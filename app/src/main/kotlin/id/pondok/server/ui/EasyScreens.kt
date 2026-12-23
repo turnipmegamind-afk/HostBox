@@ -355,24 +355,35 @@ private fun menuIcon(route: Route): Pair<Int, androidx.compose.ui.graphics.Color
 @Composable
 fun MoreScreen(tunnel: Boolean, open: (Route) -> Unit) = Page {
     Heading(tr("Lainnya", "More"), tr("Alat lanjutan untuk pengguna yang terbiasa mengelola server.", "Advanced tools for people comfortable managing servers."), R.drawable.img_mascot)
-    val routes = listOf(Route.GUIDE, Route.BACKUP, Route.SETTINGS, Route.TERMINAL, Route.FILES, Route.WORKERS, Route.SCRIPTS,
-        Route.PROJECTS, Route.DATABASE, Route.SERVICES, Route.PACKAGES, Route.SETUP, Route.BOT_TOOLS, Route.LOGS, Route.TUNNEL, Route.ABOUT)
-    routes.filter { it != Route.TUNNEL || tunnel }.forEach { route ->
-        val (icon, tint) = menuIcon(route)
-        Row(
-            Modifier.fillMaxWidth().pressable(Hb.Card, radius = 12.dp, offset = 3.dp) { open(route) }.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(tint)
-                    .border(2.dp, Hb.Edge, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(painterResource(icon), null, Modifier.size(24.dp), tint = Color.Unspecified) }
-            Column(Modifier.weight(1f)) {
-                Text(route.title, fontSize = 15.sp, fontWeight = FontWeight.Black)
-                Text(route.hint, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+    val groups = listOf(
+        tr("Bot & otomasi", "Bots & automation") to listOf(Route.BOT_TOOLS, Route.WORKERS, Route.SCRIPTS),
+        tr("Web & data", "Web & data") to listOf(Route.PROJECTS, Route.DATABASE, Route.SERVICES, Route.PACKAGES, Route.TUNNEL),
+        tr("Berkas & sistem", "Files & system") to listOf(Route.FILES, Route.TERMINAL, Route.LOGS, Route.BACKUP, Route.SETUP),
+        tr("Bantuan & aplikasi", "Help & app") to listOf(Route.GUIDE, Route.SETTINGS, Route.ABOUT),
+    )
+    groups.forEachIndexed { index, (title, routes) ->
+        val visible = routes.filter { it != Route.TUNNEL || tunnel }
+        Fold(title, tr("${visible.size} menu", "${visible.size} menus"), startOpen = index == 0) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                visible.forEach { route ->
+                    val (icon, tint) = menuIcon(route)
+                    Row(
+                        Modifier.fillMaxWidth().pressable(Hb.Card, radius = 12.dp, offset = 3.dp) { open(route) }.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(tint)
+                                .border(2.dp, Hb.Edge, RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(painterResource(icon), null, Modifier.size(24.dp), tint = Color.Unspecified) }
+                        Column(Modifier.weight(1f)) {
+                            Text(route.title, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                            Text(route.hint, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        }
+                        Text("→", fontWeight = FontWeight.Black, fontSize = 18.sp)
+                    }
+                }
             }
-            Text("→", fontWeight = FontWeight.Black, fontSize = 18.sp)
         }
     }
 }
