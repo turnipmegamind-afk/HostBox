@@ -1,5 +1,20 @@
 # Riwayat perubahan
 
+## [0.7.4] - 2026-12-23
+
+### Ditambahkan
+- **Gambar menu bot script lebih andal**: HostBox mendeteksi lokasi gambar yang dibaca script,
+  menerima JPG/PNG/WebP, dan memulai ulang bot aktif setelah gambar diganti atau dihapus.
+  Gambar menu kustom kini dipertahankan saat script diperbarui tanpa instalasi bersih.
+- **Halaman panjang lebih ringan**: bagian di Alat bot, Panduan, Pengaturan, dan Tentang dapat
+  dilipat, sehingga isi yang tertutup tidak dirender.
+
+### Diperbaiki
+- Diagnosis bot memeriksa kode, dependensi, Node.js, dan status bot bawaan serta script terpilih.
+- Daftar log diperbarui otomatis tanpa berpindah halaman.
+- Impor script bersih dinonaktifkan sampai nama script valid.
+- Impor, ekspor, log, dan unggah gambar tidak lagi berisiko crash saat stream gagal dibuka.
+
 ## [0.7.3] - 2026-12-23
 
 ### Ditambahkan
