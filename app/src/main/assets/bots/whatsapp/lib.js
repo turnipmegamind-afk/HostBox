@@ -31,7 +31,14 @@ const hasLink = (text) => /(https?:\/\/|chat\.whatsapp\.com\/|wa\.me\/)/i.test(t
 
 function createStore(file) {
   let data = { notes: {}, reminders: [], antilink: {} };
-  if (fs.existsSync(file)) data = { ...data, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
+  if (fs.existsSync(file)) {
+    try {
+      data = { ...data, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
+    } catch (e) {
+      // A corrupt store must not crash the bot; start fresh instead.
+      console.error('Data tersimpan rusak, memulai dari kosong:', e.message);
+    }
+  }
   return {
     data,
     save() {

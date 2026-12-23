@@ -1,5 +1,41 @@
 # Riwayat perubahan
 
+## [0.7.2] - 2026-12-23
+
+### Diperbaiki
+- **Status program latar tidak lagi basi**: menyalakan/menghentikan program dan layanan kini
+  diserialkan dengan pengawas, jadi status di database dan Beranda tidak tertinggal di RUNNING
+  setelah proses dihentikan.
+- **Bot tidak berjalan ganda**: Start/Stop/Restart/Hapus di menu Program latar ikut menutup sesi
+  terminal `script-<nama>`; `setWorker` juga menutup sesi terminal script agar tidak ada dua bot
+  memakai sesi yang sama.
+- **Kode pairing tidak lagi tersimpan di log**: pola `KODE PAIRING: XXXX-XXXX` kini disamarkan
+  selain `Pairing code: ...`.
+- **Pairing profil lebih andal**: status tidak macet di "Meminta kode…" saat proses keluar dengan
+  kode 0, deteksi "paired" tidak lagi salah mengenali "not paired", dan proses pairing lama tidak
+  menimpa status saat ganti profil atau bot.
+- **Keystore tidak lagi diakses di main thread/tiap tick**: nilai rahasia di-cache dan penyimpanan
+  token, nomor pemilik, serta tautan Adminer dijalankan di latar belakang.
+- **Folder script yang hilang** memberi pesan jelas saat penyiapan; deteksi sesi profil memindai
+  semua subfolder `creds.json` dengan akun.
+- **Terminal pairing** memakai perintah script (`worker.command`), menutup sesi lama sebelum
+  membuka, dan menyembunyikan terminal ikut menghentikannya.
+- **Dependensi tidak diubah saat bot berjalan**: npm/Adminer/update script menghentikan worker
+  lebih dulu; impor ulang juga menghentikan script lama dan ekstensi `.JS` dikenali.
+- **Jadwal hemat baterai**: worker yang sedang tidur membiarkan service berhenti dan dibangunkan
+  alarm (exact alarm bila diizinkan); wake lock dipegang selama ada yang dijadwalkan berjalan;
+  service lama tidak lagi mematikan proses service baru.
+- **Port proyek duplikat ditolak**; tunnel menghentikan tunnel lama lebih dulu, hanya menerima
+  port proyek aktif, dan menampilkan pesan saat cloudflared gagal.
+- **ProcessHost**: pid file basi dibersihkan sebelum mulai, hentikan aman saat pid kosong, `tail`
+  tidak error saat log dikosongkan bersamaan, dan exception `onLine` tidak mematikan pembaca log.
+- **RootfsInstaller**: reinstall memakai folder cadangan sehingga rootfs lama tidak hilang bila
+  rename gagal, instalasi ganda memberi pesan, dan versi paket dirapikan.
+- **Bot JS**: pengingat tidak terhapus saat dibatasi rate limiter, `store.json` rusak tidak
+  membuat bot crash, dan bot WhatsApp bawaan keluar dengan kode 1 saat belum tersambung.
+- Stop all juga membersihkan status pairing, membatalkan alarm, dan membuang antrean job.
+- Format jam jadwal yang salah memberi pesan validasi, bukan exception mentah.
+
 ## [0.7.1] - 2026-12-22
 
 ### Ditambahkan

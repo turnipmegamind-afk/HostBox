@@ -40,8 +40,12 @@ class ScriptManager(private val context: Context, private val paths: RuntimePath
     suspend fun importJs(name: String, input: InputStream): Worker {
         require(Validate.isName(name)) { tr("Nama hanya boleh berisi huruf kecil, angka, - atau _", "Names may only contain lowercase letters, digits, - or _") }
         val staging = File(paths.base, "script.tmp").apply { deleteRecursivelySafe(); mkdirs() }
-        input.use { source -> File(staging, "index.js").outputStream().use { source.copyTo(it) } }
-        return install(name, staging, false, directory(name)).also { staging.deleteRecursivelySafe() }
+        try {
+            input.use { source -> File(staging, "index.js").outputStream().use { source.copyTo(it) } }
+            return install(name, staging, false, directory(name))
+        } finally {
+            staging.deleteRecursivelySafe()
+        }
     }
 
     suspend fun installBot(type: String): Worker {

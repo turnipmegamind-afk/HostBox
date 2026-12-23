@@ -100,7 +100,11 @@ fun TunnelScreen(vm: MainViewModel) = Page {
         Text(tr("Rute publik diatur melalui dashboard Cloudflare. Arahkan hanya ke situs web, bukan ke SSH atau database.", "Public routes are configured in the Cloudflare dashboard. Point them only at websites, never at SSH or databases."))
         Field("Token", token, { token = it })
         Buttons {
-            Button({ vm.secrets.put("tunnel_token", token.trim()); token = "" }, enabled = token.isNotBlank()) { Text(tr("Simpan token", "Save token")) }
+            Button({
+                val value = token.trim()
+                token = ""
+                vm.io { vm.secrets.put("tunnel_token", value) }
+            }, enabled = token.isNotBlank()) { Text(tr("Simpan token", "Save token")) }
             ConfirmButton(tr("Jalankan", "Run"), tr("Named tunnel akan aktif sesuai rute yang diatur di akun Cloudflare Anda.", "The named tunnel will go live using the routes in your Cloudflare account.")) { vm.io { vm.controller.startTunnel(0, true) } }
         }
     }

@@ -29,6 +29,7 @@ class LinuxRuntimeService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, tr("Status server", "Server status"), NotificationManager.IMPORTANCE_LOW))
@@ -56,7 +57,8 @@ class LinuxRuntimeService : LifecycleService() {
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { controller.message.value = "Supervisor: ${e.message}"; true }
                 val busy = controller.pendingJobs.get() > 0 || controller.host.activeCount > 0 || TerminalStore.activeCount > 0
-                setWakeLock(busy)
+                // Keep the CPU awake while something is expected to run; sleeping workers use an alarm instead.
+                setWakeLock(busy || needed)
                 val summary = controller.activeSummary()
                 manager.notify(NOTIFICATION_ID, notification(if (summary.isEmpty()) tr("Tidak ada layanan yang berjalan", "Nothing is running") else tr("Aktif: $summary", "Running: $summary")))
                 idle = if (needed || busy) 0 else idle + 1
@@ -78,10 +80,12 @@ class LinuxRuntimeService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         running = false
         setWakeLock(false)
-        // Stopping waits for processes to exit, so keep it off the main thread.
-        kotlin.concurrent.thread { controller.host.stopAll() }
+        // Stopping waits for processes to exit, so keep it off the main thread. If a new service
+        // instance already took over, leave its freshly started processes alone.
+        kotlin.concurrent.thread { if (instance == null) controller.host.stopAll() }
         super.onDestroy()
     }
 
@@ -115,6 +119,14 @@ class LinuxRuntimeService : LifecycleService() {
         const val ACTION_STOP = "id.pondok.server.STOP_ALL"
         @Volatile var running = false
             private set
+        @Volatile private var instance: LinuxRuntimeService? = null
+    }
+}
+
+/** Wakes the runtime when a scheduled worker's active window opens. */
+class WakeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        runCatching { androidx.core.content.ContextCompat.startForegroundService(context, Intent(context, LinuxRuntimeService::class.java)) }
     }
 }
 

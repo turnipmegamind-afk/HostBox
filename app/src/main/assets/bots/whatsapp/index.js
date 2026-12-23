@@ -23,7 +23,9 @@ const ask = (question) => new Promise((resolve) => {
 });
 
 async function send(jid, content) {
-  if (allow(jid)) await sock.sendMessage(jid, content);
+  if (!allow(jid)) return false;
+  await sock.sendMessage(jid, content);
+  return true;
 }
 
 async function isAdmin(group, user) {
@@ -97,7 +99,7 @@ async function start() {
   const paired = Boolean(state.creds.account);
   if (!paired && !pairing) {
     console.log('Belum tersambung ke WhatsApp. Sambungkan dulu dari menu Bot.');
-    process.exit(0);
+    process.exit(1);
   }
   const { version } = await fetchLatestBaileysVersion().catch(() => ({}));
   sock = makeWASocket({
@@ -154,7 +156,8 @@ setInterval(async () => {
   for (const r of due) {
     try {
       if (!sock) return;
-      await send(r.jid, { text: `Pengingat: ${r.text}` });
+      // Only drop the reminder once it was actually sent; a limited send returns false.
+      if (!(await send(r.jid, { text: `Pengingat: ${r.text}` }))) continue;
       store.data.reminders.splice(store.data.reminders.indexOf(r), 1);
       store.save();
     } catch (e) { console.error('Pengingat ditunda:', e.message); }

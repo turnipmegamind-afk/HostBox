@@ -248,8 +248,11 @@ class ScriptTest {
 }
 
 class PairingLogTest {
-    @Test fun pairingCodeIsRedacted() =
+    @Test fun pairingCodeIsRedacted() {
         assertEquals("Pairing code: [hidden]", Redactor.clean("Pairing code: A1B2C3D4"))
+        assertEquals("KODE PAIRING: [hidden]", Redactor.clean("KODE PAIRING: A1B2-C3D4"))
+        assertEquals("kode pairing [hidden]", Redactor.clean("kode pairing A1B2-C3D4"))
+    }
 }
 
 class LinkEmulationTest {

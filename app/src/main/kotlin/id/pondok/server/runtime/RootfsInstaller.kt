@@ -5,7 +5,6 @@ import android.os.Build
 import android.os.StatFs
 import id.pondok.core.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.sync.Mutex
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -23,15 +22,19 @@ data class InstallProgress(val message: String = "", val percent: Int = 0, val b
  */
 class RootfsInstaller(private val paths: RuntimePaths, private val host: ProcessHost) {
     val progress = MutableStateFlow(InstallProgress())
-    private val lock = Mutex()
+    private val installing = java.util.concurrent.atomic.AtomicBoolean(false)
     private val registry = "https://registry-1.docker.io/v2/library/debian"
     private val client = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS).followSslRedirects(false).build()
 
     /** Call from a background thread. */
     fun install(reinstall: Boolean = false) {
-        if (!lock.tryLock()) return
+        if (!installing.compareAndSet(false, true)) {
+            progress.value = progress.value.copy(busy = false, error = tr("Instalasi sedang berjalan", "Installation is already running"))
+            return
+        }
         try {
+            progress.value = InstallProgress(busy = true)
             check(host.activeCount == 0) { tr("Hentikan semua layanan dan program latar sebelum instalasi.", "Stop all services and background programs before installing.") }
             check(reinstall || !paths.installed) { tr("Debian sudah terpasang.", "Debian is already installed.") }
             val free = StatFs(paths.base.apply { mkdirs() }.path).availableBytes
@@ -56,14 +59,20 @@ class RootfsInstaller(private val paths: RuntimePaths, private val host: Process
                 }
             }
             configure(paths.staging)
-            paths.rootfs.deleteRecursivelySafe()
-            if (!paths.staging.renameTo(paths.rootfs)) error(tr("Gagal memindahkan rootfs.", "Could not move the rootfs."))
+            // Swap via a backup so a failed rename never leaves the user without a rootfs.
+            val previous = File(paths.base, "rootfs.old").apply { deleteRecursivelySafe() }
+            if (paths.rootfs.exists() && !paths.rootfs.renameTo(previous)) error(tr("Gagal memindahkan rootfs lama.", "Could not move the old rootfs."))
+            if (!paths.staging.renameTo(paths.rootfs)) {
+                if (previous.exists()) previous.renameTo(paths.rootfs)
+                error(tr("Gagal memindahkan rootfs.", "Could not move the rootfs."))
+            }
+            previous.deleteRecursivelySafe()
             archive.delete()
             progress.value = InstallProgress(tr("Debian berhasil terpasang", "Debian installed"), 100)
         } catch (e: Exception) {
             progress.value = progress.value.copy(busy = false, error = e.message ?: e.javaClass.simpleName)
         } finally {
-            lock.unlock()
+            installing.set(false)
         }
     }
 

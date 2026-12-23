@@ -1,8 +1,11 @@
 package id.pondok.server.runtime
 
 import id.pondok.server.tr
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import id.pondok.core.*
@@ -18,6 +21,7 @@ import java.net.Socket
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /** Orchestrates processes. Long work is queued here and executed by LinuxRuntimeService. */
 class Controller(
@@ -46,6 +50,9 @@ class Controller(
     private val status = ConcurrentHashMap<String, WorkerStatus>()
     private val retryAt = ConcurrentHashMap<String, Long>()
     private val mutex = Mutex()
+    private val pairGen = AtomicInteger(0)
+    private val tunnelGen = AtomicInteger(0)
+    private val wakeAlarmAt = AtomicLong(0)
 
     fun submit(label: String, job: suspend () -> Unit) {
         pendingJobs.incrementAndGet()
@@ -55,18 +62,22 @@ class Controller(
 
     fun wakeService() = ContextCompat.startForegroundService(context, Intent(context, LinuxRuntimeService::class.java))
 
-    suspend fun setWorker(id: Long, run: Boolean) {
+    suspend fun setWorker(id: Long, run: Boolean) = mutex.withLock {
         dao.workerDesired(id, run)
         status.remove("worker-$id")
+        val worker = dao.worker(id)
+        // A script running in the pairing terminal keeps its own session; close it so the worker
+        // never runs next to a duplicate copy of the same bot.
+        if (worker != null && worker.directory.startsWith("/root/scripts/")) TerminalStore.close("script-${worker.name}")
         if (!run) { host.stop("worker-$id"); dao.workerStatus(id, "STOPPED") }
         // A bot that was just paired is still running as the pairing process; stop it so the
         // worker takes over instead of two copies sharing one session.
-        if (run && host.isAlive("pair")) host.stop("pair")
+        if (run && host.isAlive("pair")) stopPair()
         dao.audit(AuditEvent(time = System.currentTimeMillis(), action = "worker $id ${if (run) "start" else "stop"}"))
         wakeService()
     }
 
-    suspend fun setService(kind: ServiceKind, run: Boolean) {
+    suspend fun setService(kind: ServiceKind, run: Boolean) = mutex.withLock {
         // nginx needs the PHP socket.
         val kinds = if (kind == ServiceKind.NGINX && run) listOf(ServiceKind.PHP_FPM, kind) else listOf(kind)
         for (item in kinds) {
@@ -97,11 +108,12 @@ class Controller(
         val lan = settings.runtimeNow().lanAccess
         val result = HashMap<String, Health>()
         var wanted = false
+        var nextWake = Long.MAX_VALUE
         for (state in dao.allServices()) {
-            val kind = ServiceKind.valueOf(state.kind)
+            val kind = runCatching { ServiceKind.valueOf(state.kind) }.getOrNull() ?: continue
             val id = "svc-${kind.name}"
             if (state.desired) {
-                wanted = true
+                if (status[id]?.state != WorkerState.FAILED) wanted = true
                 val user = if (kind == ServiceKind.POSTGRESQL) "postgres" else null
                 supervise(id, true) { onExit -> host.start(id, config, kind.startScript(lan), user = user, onExit = onExit) }
             }
@@ -112,9 +124,10 @@ class Controller(
         val now = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
         for (worker in dao.allWorkers()) {
             val id = "worker-${worker.id}"
-            if (worker.desired) wanted = true
-            val awake = schedules[worker.id]?.let { ActiveWindow(it.wakeMinute, it.sleepMinute).isActive(now) } ?: true
+            val schedule = schedules[worker.id]
+            val awake = schedule?.let { runCatching { ActiveWindow(it.wakeMinute, it.sleepMinute).isActive(now) }.getOrDefault(true) } ?: true
             if (worker.desired && awake) {
+                if (status[id]?.state != WorkerState.FAILED) wanted = true
                 supervise(id, worker.autoRestart) { onExit ->
                     val env = Validate.parseEnv(worker.environment) + botSecrets(worker)
                     host.start(id, config, worker.command, worker.directory, env, onExit = onExit)
@@ -122,6 +135,12 @@ class Controller(
             } else if (host.isAlive(id)) {
                 status.remove(id)
                 host.stop(id)
+            }
+            // Sleeping workers let the service idle; an alarm wakes it when the window opens.
+            // Without exact-alarm access the alarm may be deferred in Doze, so keep the service alive.
+            if (worker.desired && !awake) {
+                schedule?.let { nextWake = minOf(nextWake, nextWakeMillis(it.wakeMinute)) }
+                if (!canExactAlarm()) wanted = true
             }
             val text = when {
                 worker.desired && !awake -> "SLEEPING"
@@ -132,6 +151,7 @@ class Controller(
                 dao.log(WorkerLog(workerId = worker.id, time = System.currentTimeMillis(), event = text))
             }
         }
+        scheduleWake(if (nextWake == Long.MAX_VALUE) 0L else nextWake)
         health.value = result
         wanted || host.activeCount > 0 || TerminalStore.activeCount > 0
     }
@@ -155,10 +175,49 @@ class Controller(
                 machine.next(current, WorkerEvent.Spawned)
             } catch (e: Exception) {
                 message.value = "$id: ${e.message}"
-                WorkerStatus(WorkerState.FAILED)
+                val failures = current.failures + 1
+                if (autoRestart && failures <= 8) {
+                    val delay = minOf(300_000L, 2_000L shl minOf(failures - 1, 16))
+                    retryAt[id] = SystemClock.elapsedRealtime() + delay
+                    WorkerStatus(WorkerState.BACKOFF, failures, delay)
+                } else WorkerStatus(WorkerState.FAILED, failures)
             }
         }
         status[id] = current
+        // A program that finished (auto-restart off) or gave up after repeated failures is no
+        // longer desired, so the UI toggle turns off and the service can idle.
+        if (current.state == WorkerState.STOPPED || current.state == WorkerState.FAILED) {
+            if (id.startsWith("worker-")) id.removePrefix("worker-").toLongOrNull()?.let { dao.workerDesired(it, false) }
+        }
+    }
+
+    private fun nextWakeMillis(minuteOfDay: Int): Long {
+        val cal = Calendar.getInstance()
+        val nowMinute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        var diff = minuteOfDay - nowMinute
+        if (diff <= 0) diff += 1440
+        return System.currentTimeMillis() + diff * 60_000L - (cal.get(Calendar.SECOND) * 1000L + cal.get(Calendar.MILLISECOND))
+    }
+
+    private fun canExactAlarm(): Boolean {
+        if (Build.VERSION.SDK_INT < 31) return true
+        val alarm = context.getSystemService(AlarmManager::class.java) ?: return false
+        return runCatching { alarm.canScheduleExactAlarms() }.getOrDefault(false)
+    }
+
+    private fun scheduleWake(atMs: Long) {
+        val alarm = context.getSystemService(AlarmManager::class.java) ?: return
+        val pending = PendingIntent.getBroadcast(context, 42, Intent(context, WakeReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        if (atMs <= 0) {
+            if (wakeAlarmAt.getAndSet(0) != 0L) runCatching { alarm.cancel(pending) }
+            return
+        }
+        wakeAlarmAt.set(atMs)
+        runCatching {
+            if (canExactAlarm()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pending)
+            else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pending)
+        }.onFailure { wakeAlarmAt.set(0) }
     }
 
     private fun botSecrets(worker: Worker): Map<String, String> = when {
@@ -193,6 +252,15 @@ class Controller(
     } catch (e: java.io.IOException) { false }
 
     suspend fun stopEverything(): Unit = mutex.withLock {
+        pairGen.incrementAndGet()
+        tunnelGen.incrementAndGet()
+        pairingCode.value = null
+        pairingStatus.value = ""
+        pairingSuccess.value = false
+        tunnelUrl.value = null
+        scheduleWake(0)
+        // Drop queued jobs; the running one (if any) finishes or is stopped by the caller.
+        while (jobs.tryReceive().isSuccess) pendingJobs.decrementAndGet()
         dao.allServices().forEach { dao.save(it.copy(desired = false)) }
         dao.allWorkers().forEach { dao.workerDesired(it.id, false); dao.workerStatus(it.id, "STOPPED") }
         status.clear()
@@ -237,7 +305,7 @@ class Controller(
                 var kilobytes = 0L
                 runCatching { run("dpkg-query", preset.sizeScript()) { line -> line.trim().toLongOrNull()?.let { kilobytes = it } } }
                 val size = if (kilobytes > 0) " · sekitar ${kilobytes / 1024} MB" else ""
-                dao.save(PackageState(preset.name, version.toString() + size, "INSTALLED"))
+                dao.save(PackageState(preset.name, version.toString().trim() + size, "INSTALLED"))
                 return
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -269,7 +337,7 @@ class Controller(
         val workers = dao.allWorkers().associate { "worker-${it.id}" to it.name }
         return host.activeIds.map { id ->
             workers[id] ?: when {
-                id.startsWith("svc-") -> ServiceKind.valueOf(id.removePrefix("svc-")).label
+                id.startsWith("svc-") -> runCatching { ServiceKind.valueOf(id.removePrefix("svc-")).label }.getOrDefault(id)
                 id == "tunnel" -> "tautan publik"
                 id == "pair" -> "pairing"
                 else -> "pemasangan"
@@ -283,13 +351,17 @@ class Controller(
      * Each attempt starts from an empty cache and one connection at a time: parallel cache
      * renames have failed with ENOENT under proot.
      */
-    suspend fun npmInstallNow(worker: Worker) = run(
-        "npm-${worker.id}",
-        "for i in 1 2 3; do rm -rf node_modules package-lock.json /tmp/npm-cache; " +
-            "npm install --omit=dev --no-audit --no-fund --maxsockets=1 --cache /tmp/npm-cache && exit 0; sleep 5; done; exit 1",
-        worker.directory,
-        env = mapOf("PONDOK_L2S" to "0"),
-    )
+    suspend fun npmInstallNow(worker: Worker) {
+        // Never replace node_modules under a running process.
+        setWorker(worker.id, false)
+        run(
+            "npm-${worker.id}",
+            "for i in 1 2 3; do rm -rf node_modules package-lock.json /tmp/npm-cache; " +
+                "npm install --omit=dev --no-audit --no-fund --maxsockets=1 --cache /tmp/npm-cache && exit 0; sleep 5; done; exit 1",
+            worker.directory,
+            env = mapOf("PONDOK_L2S" to "0"),
+        )
+    }
 
     /**
      * Requests a WhatsApp pairing code without showing a terminal. The number travels in the
@@ -298,13 +370,15 @@ class Controller(
     suspend fun startPairing(number: String) {
         require(number.matches(Regex("\\d{10,15}"))) { tr("Masukkan nomor lengkap diawali kode negara (62), tanpa spasi", "Enter the full number starting with the country code (e.g. 62), no spaces") }
         stopPair()
+        val gen = pairGen.incrementAndGet()
         pairingCode.value = null
         pairingSuccess.value = false
         pairingStatus.value = tr("Meminta kode…", "Requesting code…")
         val engine = engines.current()
         engine.check()?.let { error(it) }
         host.start("pair", engine, "exec node index.js --pair", "/root/bots/whatsapp", mapOf("PAIR_NUMBER" to number),
-            onLine = { line ->
+            onLine = onLine@{ line ->
+                if (gen != pairGen.get()) return@onLine
                 if (line.startsWith("Pairing code: ")) {
                     pairingCode.value = line.removePrefix("Pairing code: ").trim()
                     pairingStatus.value = tr("Masukkan kode ini di WhatsApp", "Enter this code in WhatsApp")
@@ -314,9 +388,10 @@ class Controller(
                     pairingStatus.value = tr("Berhasil tersambung", "Connected successfully")
                 }
             },
-            onExit = { code ->
+            onExit = onExit@{ code ->
+                if (gen != pairGen.get()) return@onExit
                 pairingCode.value = null
-                if (code != 0 && !pairingSuccess.value) pairingStatus.value = tr("Gagal atau kode kedaluwarsa. Silakan minta kode baru.", "Failed or the code expired. Please request a new code.")
+                if (!pairingSuccess.value) pairingStatus.value = tr("Gagal atau kode kedaluwarsa. Silakan minta kode baru.", "Failed or the code expired. Please request a new code.")
             })
         wakeService()
     }
@@ -329,6 +404,7 @@ class Controller(
     suspend fun startProfilePairing(worker: Worker, number: String) {
         require(number.matches(Regex("\\d{10,15}"))) { tr("Masukkan nomor lengkap diawali kode negara (62), tanpa spasi", "Enter the full number starting with the country code (e.g. 62), no spaces") }
         stopPair()
+        val gen = pairGen.incrementAndGet()
         pairingCode.value = null
         pairingSuccess.value = false
         pairingStatus.value = tr("Meminta kode…", "Requesting code…")
@@ -338,7 +414,8 @@ class Controller(
         // The number is piped to stdin so scripts that ask for it with readline work without a TTY.
         val command = "printf '%s\\n' \"\$PAIR_NUMBER\" | " + worker.command
         host.start("pair", engine, command, worker.directory, env,
-            onLine = { line ->
+            onLine = onLine@{ line ->
+                if (gen != pairGen.get()) return@onLine
                 val code = pairingCodePattern.find(line)?.groupValues?.getOrNull(1)
                 if (code != null) {
                     pairingCode.value = code.uppercase()
@@ -349,20 +426,23 @@ class Controller(
                     pairingStatus.value = tr("Berhasil tersambung", "Connected successfully")
                 }
             },
-            onExit = { code ->
+            onExit = onExit@{ code ->
+                if (gen != pairGen.get()) return@onExit
                 pairingCode.value = null
-                if (code != 0 && !pairingSuccess.value) pairingStatus.value = tr("Gagal atau kode kedaluwarsa. Silakan minta kode baru.", "Failed or the code expired. Please request a new code.")
+                if (!pairingSuccess.value) pairingStatus.value = tr("Gagal atau kode kedaluwarsa. Silakan minta kode baru.", "Failed or the code expired. Please request a new code.")
             })
         wakeService()
     }
 
     /** Stops the pairing process (built-in or profile) and waits for it to be gone. */
     suspend fun stopPair() {
+        pairGen.incrementAndGet()
+        pairingCode.value = null
         host.stop("pair")
     }
 
     private val pairingCodePattern = Regex("(?i)(?:pairing\\s*code|kode\\s*pairing)\\s*[:=]?\\s*([A-Za-z0-9][A-Za-z0-9-]{3,})")
-    private val pairedPattern = Regex("(?i)(bot terhubung|berhasil tersambung|\\bpaired\\b|connection open)")
+    private val pairedPattern = Regex("(?i)(bot terhubung|berhasil tersambung|connection open|paired successfully|successfully paired|pairing successful)")
 
     /** SQL travels in the environment so it never appears in argv or logs. */
     suspend fun sql(postgres: Boolean, database: String?, statement: String): String {
@@ -385,6 +465,7 @@ class Controller(
         val lan = settings.runtimeNow().lanAccess
         val config = Nginx.site(name, port, lan)
         require(ServiceKind.values().none { it.port == port } && port != ScriptManager.ADMINER_PORT) { tr("Port sudah digunakan oleh layanan bawaan", "This port is used by a built-in service") }
+        require(dao.projects().first().none { it.port == port && it.name != name }) { tr("Port sudah dipakai proyek lain", "This port is already used by another project") }
         paths.guest("/var/www/$name").mkdirs()
         val index = paths.guest("/var/www/$name/index.php")
         if (!index.exists()) index.writeText("<?php echo 'Proyek $name aktif';\n")
@@ -452,15 +533,26 @@ class Controller(
     /** Only web project ports may be published; shells, files and databases never are. */
     suspend fun startTunnel(port: Int, named: Boolean) {
         val allowed = setOf(8080) + allowedProjectPorts()
-        require(named || port in allowed) { tr("Hanya port proyek web yang dapat dipublikasikan", "Only web project ports can be published") }
+        require(named || port in allowed) { tr("Hanya port proyek web yang dapat dipublikasikan", "Only web projects can be published") }
+        stopTunnel()
+        val gen = tunnelGen.incrementAndGet()
         val env = if (named) mapOf("TUNNEL_TOKEN" to (secrets.get("tunnel_token") ?: error(tr("Token belum disimpan", "No token saved yet")))) else emptyMap()
         val command = if (named) "exec cloudflared tunnel --no-autoupdate run"
         else "exec cloudflared tunnel --no-autoupdate --url http://127.0.0.1:$port"
-        host.start("tunnel", engines.current(), command, env = env, onLine = { line -> Validate.findTunnelUrl(line)?.let { tunnelUrl.value = it } })
+        host.start("tunnel", engines.current(), command, env = env,
+            onLine = onLine@{ line ->
+                if (gen != tunnelGen.get()) return@onLine
+                Validate.findTunnelUrl(line)?.let { tunnelUrl.value = it }
+            },
+            onExit = onExit@{ code ->
+                if (gen != tunnelGen.get()) return@onExit
+                tunnelUrl.value = null
+                if (code != 0) message.value = tr("Tunnel gagal dijalankan (kode $code). Periksa log tunnel.", "The tunnel failed to start (code $code). Check the tunnel log.")
+            })
         wakeService()
     }
 
-    private suspend fun allowedProjectPorts(): Set<Int> = dao.projects().first().map { it.port }.toSet()
+    private suspend fun allowedProjectPorts(): Set<Int> = dao.projects().first().filter { it.enabled }.map { it.port }.toSet()
 
-    fun stopTunnel() { host.stop("tunnel"); tunnelUrl.value = null }
+    fun stopTunnel() { tunnelGen.incrementAndGet(); host.stop("tunnel"); tunnelUrl.value = null }
 }

@@ -81,16 +81,24 @@ private fun setUpBot(vm: MainViewModel, type: String) = vm.controller.submit(tr(
 /** Prepares an imported bot script: Debian, Node.js, and its npm dependencies if it has any. */
 private fun setUpProfile(vm: MainViewModel, worker: Worker) = vm.controller.submit(tr("Menyiapkan ${worker.name}", "Setting up ${worker.name}")) {
     ensureDebian(vm)
-    if (!vm.paths.guest("/usr/bin/npm").exists()) vm.controller.installPresetNow(Preset.NODE)
     val dir = worker.directory
+    check(vm.paths.guest(dir).isDirectory) { tr("Folder script \"${worker.name}\" tidak ditemukan. Impor ulang script tersebut.", "The \"${worker.name}\" script folder is missing. Import the script again.") }
+    // npm replaces node_modules, so never leave the bot running while it happens.
+    vm.controller.setWorker(worker.id, false)
+    if (!vm.paths.guest("/usr/bin/npm").exists()) vm.controller.installPresetNow(Preset.NODE)
     if (vm.paths.guest("$dir/package.json").exists() && !vm.paths.guest("$dir/node_modules").exists()) {
         vm.controller.npmInstallNow(worker)
     }
 }
 
 /** True when the script already has a WhatsApp session on disk (e.g. paired earlier from the terminal). */
-private fun profileHasSession(vm: MainViewModel, dir: String): Boolean = listOf("sesi", "session").any { name ->
-    runCatching { "\"account\"" in vm.paths.guest("$dir/$name/creds.json").readText() }.getOrDefault(false)
+private fun profileHasSession(vm: MainViewModel, dir: String): Boolean {
+    val root = vm.paths.guest(dir)
+    if (!root.isDirectory) return false
+    // Session folders are named differently by different scripts; any creds.json with an account counts.
+    return root.listFiles().orEmpty().filter { it.isDirectory }.any { sub ->
+        runCatching { "\"account\"" in java.io.File(sub, "creds.json").readText() }.getOrDefault(false)
+    }
 }
 
 /** Switches which bot the page works with; stops whatever the previous bot was doing. */
@@ -229,7 +237,9 @@ fun BotScreen(vm: MainViewModel, type: String, open: (Route) -> Unit) = Page {
             OutlinedTextField(secret, { secret = it }, Modifier.fillMaxWidth(), label = { Text(tr("Token bot", "Bot token")) },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true)
             BigButton(tr("Simpan token", "Save token"), enabled = secret.isNotBlank()) {
-                vm.secrets.put(secretName, secret.trim()); secret = ""; secretState.value = true
+                val value = secret.trim()
+                secret = ""
+                vm.io { vm.secrets.put(secretName, value); secretState.value = true }
             }
             if (isProfile) Text(tr("Token yang disimpan juga dikirim ke script ini sebagai variabel BOT_TOKEN.", "The saved token is also passed to this script as the BOT_TOKEN variable."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -265,7 +275,11 @@ fun BotScreen(vm: MainViewModel, type: String, open: (Route) -> Unit) = Page {
                 Text(tr("Nomor pemilik (untuk perintah !owner, opsional)", "Owner number (for the !owner command, optional)"))
                 OutlinedTextField(secret, { secret = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text(if (hasSecret) tr("Sudah tersimpan", "Saved") else "62812...") })
-                TextButton({ vm.secrets.put(secretName, secret); secret = ""; secretState.value = true }, enabled = secret.length >= 10) { Text(tr("Simpan", "Save")) }
+                TextButton({
+                    val value = secret
+                    secret = ""
+                    vm.io { vm.secrets.put(secretName, value); secretState.value = true }
+                }, enabled = secret.length >= 10) { Text(tr("Simpan", "Save")) }
             } else if (!whatsapp) TextButton({ vm.secrets.remove(secretName); secretState.value = false }) { Text(tr("Ganti token", "Change token")) }
             OutlinedButton({ if (isProfile) setUpProfile(vm, profile!!) else setUpBot(vm, type) }, enabled = busy == null) { Text(tr("Pasang ulang komponen", "Reinstall components")) }
             if (whatsapp) ConfirmButton(tr("Putuskan sambungan WhatsApp", "Disconnect WhatsApp"), tr("Sesi akan dihapus dan Anda perlu menautkan ulang perangkat.", "The session will be deleted and you will need to link the device again.")) {

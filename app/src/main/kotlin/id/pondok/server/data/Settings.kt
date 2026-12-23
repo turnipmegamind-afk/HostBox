@@ -37,21 +37,31 @@ class SettingsStore(private val context: Context) {
 class SecretStore(context: Context) {
     private val prefs = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
     private val alias = "pondok-secrets"
+    // Keystore decryption is slow; keep decrypted values for the lifetime of the process.
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     fun put(name: String, value: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val data = cipher.iv + cipher.doFinal(value.toByteArray())
         prefs.edit().putString(name, Base64.encodeToString(data, Base64.NO_WRAP)).apply()
+        cache[name] = value
     }
 
     fun get(name: String): String? {
-        val data = Base64.decode(prefs.getString(name, null) ?: return null, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, 12))
-        return String(cipher.doFinal(data, 12, data.size - 12))
+        cache[name]?.let { return it }
+        val stored = prefs.getString(name, null) ?: return null
+        return runCatching {
+            val data = Base64.decode(stored, Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, 12))
+            String(cipher.doFinal(data, 12, data.size - 12))
+        }.getOrNull()?.also { cache[name] = it }
     }
 
-    fun remove(name: String) = prefs.edit().remove(name).apply()
+    fun remove(name: String) {
+        prefs.edit().remove(name).apply()
+        cache.remove(name)
+    }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

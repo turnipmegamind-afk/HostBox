@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const wa = require('../app/src/main/assets/bots/whatsapp/lib.js');
 const tg = require('../app/src/main/assets/bots/telegram/lib.js');
 
@@ -20,4 +23,14 @@ test('rate limit', () => {
 test('link detection', () => {
   assert.ok(wa.hasLink('lihat https://x.id'));
   assert.ok(!wa.hasLink('tanpa tautan'));
+});
+test('corrupt store does not crash', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hostbox-'));
+  const file = path.join(dir, 'store.json');
+  fs.writeFileSync(file, '{rusak');
+  const store = wa.createStore(file);
+  assert.deepStrictEqual(store.data.reminders, []);
+  store.save();
+  assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')));
+  fs.rmSync(dir, { recursive: true, force: true });
 });

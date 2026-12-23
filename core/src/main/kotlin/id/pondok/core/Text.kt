@@ -25,7 +25,7 @@ object Redactor {
         Regex("\\b\\d{6,12}:[A-Za-z0-9_-]{30,}") to "[token]",
         Regex("\\beyJ[A-Za-z0-9_-]{20,}(\\.[A-Za-z0-9_-]+)*") to "[token]",
         Regex("(?i)((?:password|passwd|token|secret|api[_-]?key|identified by)[\"']?\\s*[=: ]\\s*)(\"[^\"]*\"|'[^']*'|\\S+)") to "$1[hidden]",
-        Regex("(?i)(pairing[ _-]?code\\D{0,5})[A-Z0-9]{4}-?[A-Z0-9]{4}") to "$1[hidden]",
+        Regex("(?i)((?:pairing[ _-]?code|kode[ _-]?pairing)\\D{0,5})[A-Z0-9]{4}-?[A-Z0-9]{4}") to "$1[hidden]",
         Regex("(?<![\\d.])\\+?\\d{10,15}(?![\\d.])") to "[number]",
     )
 

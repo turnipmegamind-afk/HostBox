@@ -18,6 +18,9 @@ import id.pondok.server.data.Schedule
 import id.pondok.server.data.Worker
 import id.pondok.server.runtime.ScriptManager
 import id.pondok.server.runtime.TerminalStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ProjectsScreen(vm: MainViewModel) = Page {
@@ -95,6 +98,7 @@ private fun AdminerSection(vm: MainViewModel, postgres: Boolean, databaseUp: Boo
     val workers by vm.workers.collectAsStateWithLifecycle()
     val busy by vm.controller.busy.collectAsStateWithLifecycle()
     val uri = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
     val worker = workers.firstOrNull { it.directory == ScriptManager.ADMINER_DIR }
     val bundled = remember { vm.scripts.hasAdminerBundle() }
     val hasNode = remember(workers, busy) { vm.paths.installed && vm.paths.guest("/usr/bin/node").exists() }
@@ -102,8 +106,9 @@ private fun AdminerSection(vm: MainViewModel, postgres: Boolean, databaseUp: Boo
     val engine = if (postgres) "PostgreSQL" else "MariaDB"
     fun install(start: Boolean) = vm.controller.submit(tr("Memasang Adminer", "Installing Adminer")) {
         val wasRunning = worker?.desired == true
+        // Stop before replacing its files so the running server never sees half-written code.
+        if (worker != null) vm.controller.setWorker(worker.id, false)
         val installed = vm.scripts.installAdminer()
-        if (wasRunning) { vm.controller.setWorker(installed.id, false); kotlinx.coroutines.delay(1000) }
         if (start || wasRunning) vm.controller.setWorker(installed.id, true)
     }
     Section("Adminer") {
@@ -119,7 +124,12 @@ private fun AdminerSection(vm: MainViewModel, postgres: Boolean, databaseUp: Boo
                 Buttons {
                     if (worker.desired) OutlinedButton({ vm.io { vm.controller.setWorker(worker.id, false) } }) { Text(tr("Matikan", "Stop")) }
                     else Button({ vm.io { vm.controller.setWorker(worker.id, true) } }) { Text(tr("Nyalakan", "Start")) }
-                    Button({ uri.openUri(vm.controller.adminerLink(postgres)) }, enabled = worker.status == "RUNNING") { Text(tr("Buka $engine", "Open $engine")) }
+                    Button({
+                        scope.launch {
+                            val link = withContext(Dispatchers.IO) { vm.controller.adminerLink(postgres) }
+                            uri.openUri(link)
+                        }
+                    }, enabled = worker.status == "RUNNING") { Text(tr("Buka $engine", "Open $engine")) }
                     TextButton({ install(false) }, enabled = busy == null) { Text(tr("Perbarui", "Update")) }
                 }
                 if (worker.status == "RUNNING" && !databaseUp) Text(
@@ -165,9 +175,11 @@ fun WorkersScreen(vm: MainViewModel) = Page {
                     Validate.parseEnv(draft.environment)
                     require(vm.paths.guest(draft.directory).isDirectory) { tr("Folder kerja tidak ditemukan", "Working folder not found") }
                     fun minute(text: String): Int {
-                        val (h, m) = text.split(':').map { it.toInt() }
-                        require(h in 0..23 && m in 0..59) { tr("Format jam tidak valid", "Invalid time") }
-                        return h * 60 + m
+                        val parts = text.trim().split(':')
+                        val h = parts.getOrNull(0)?.toIntOrNull()
+                        val m = parts.getOrNull(1)?.toIntOrNull()
+                        require(parts.size == 2 && h != null && m != null && h in 0..23 && m in 0..59) { tr("Format jam tidak valid", "Invalid time") }
+                        return (h ?: 0) * 60 + (m ?: 0)
                     }
                     val window = if (wake.isBlank() && sleep.isBlank()) null else minute(wake) to minute(sleep)
                     val saved = vm.dao.save(draft)
@@ -214,12 +226,14 @@ fun ScriptsScreen(vm: MainViewModel) = Page {
             val label = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
             val input = context.contentResolver.openInputStream(uri)!!
-            val worker = if (label.endsWith(".js")) vm.scripts.importJs(name, input) else vm.scripts.importZip(name, input, clean)
+            vm.dao.allWorkers().firstOrNull { it.directory == vm.scripts.directory(name) }?.let { vm.controller.setWorker(it.id, false) }
+            val worker = if (label.endsWith(".js", ignoreCase = true)) vm.scripts.importJs(name, input) else vm.scripts.importZip(name, input, clean)
             if (!vm.scripts.useBundledModules(worker)) vm.controller.npmInstallNow(worker)
         }
     }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) vm.controller.submit(tr("Mengimpor folder $name", "Importing folder $name")) {
+            vm.dao.allWorkers().firstOrNull { it.directory == vm.scripts.directory(name) }?.let { vm.controller.setWorker(it.id, false) }
             val worker = vm.scripts.importFolder(name, id.pondok.server.runtime.DocumentNode.fromTree(context, uri), clean)
             if (!vm.scripts.useBundledModules(worker)) vm.controller.npmInstallNow(worker)
         }
@@ -243,8 +257,12 @@ fun ScriptsScreen(vm: MainViewModel) = Page {
                 }) { Text(tr("Hentikan", "Stop")) }
                 TextButton({ logFor = if (logFor == worker.id) null else worker.id }) { Text("Log") }
                 TextButton({
-                    vm.io { vm.controller.setWorker(worker.id, false) }
-                    terminalFor = if (terminalFor == worker.name) null else worker.name
+                    val opening = terminalFor != worker.name
+                    vm.io {
+                        TerminalStore.close(terminalKey)
+                        vm.controller.setWorker(worker.id, false)
+                        terminalFor = if (opening) worker.name else null
+                    }
                 }) { Text(tr("Jalankan di terminal (untuk pairing)", "Run in terminal (for pairing)")) }
                 val featured = UiPrefs.defaultWorkerId == worker.id
                 TextButton({ UiPrefs.setDefaultWorker(context, if (featured) 0L else worker.id) }) {
@@ -254,7 +272,7 @@ fun ScriptsScreen(vm: MainViewModel) = Page {
             if (logFor == worker.id) LogView(vm.controller.host, "worker-${worker.id}")
             if (terminalFor == worker.name) {
                 Text(tr("Setelah tersambung, ketuk Hentikan untuk mematikan bot di terminal, lalu Jalankan.", "Once connected, tap Stop to end the bot in the terminal, then tap Start."))
-                TerminalScreen(vm, terminalKey, "cd ${worker.directory} && node index.js",
+                TerminalScreen(vm, terminalKey, "cd ${worker.directory} && ${worker.command}",
                     androidx.compose.ui.Modifier.fillMaxWidth().height(360.dp))
             }
         }

@@ -57,7 +57,8 @@ async function handle(message) {
 setInterval(async () => {
   for (const r of store.data.reminders.filter((x) => x.due <= Date.now())) {
     try {
-      await send(r.chat, `Pengingat: ${r.text}`);
+      // send() returns null when the rate limiter blocks it; keep the reminder for the next pass.
+      if (!(await send(r.chat, `Pengingat: ${r.text}`))) continue;
       store.data.reminders.splice(store.data.reminders.indexOf(r), 1);
       store.save();
     } catch (e) { console.error(e.message); }

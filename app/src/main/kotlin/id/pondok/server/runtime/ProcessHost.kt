@@ -41,6 +41,8 @@ class ProcessHost(private val paths: RuntimePaths) {
         val root = engine.id == "chroot"
         // Under su the child is not reachable by Process.destroy(), so record its process group.
         val pidFile = "/tmp/pondok-$id.pid"
+        // Drop a stale pid file from an earlier run; it could point at an unrelated process group.
+        if (root) File(paths.rootfs, "tmp/pondok-$id.pid").delete()
         val body = if (root) "echo \$\$ > $pidFile; $script" else script
         val argv = (if (root) listOf("/usr/bin/setsid", "-w") else emptyList()) + listOf("/bin/bash", "-c", body)
         reap(id) // leftovers from an earlier run would hold the port or the bot session
@@ -58,7 +60,7 @@ class ProcessHost(private val paths: RuntimePaths) {
             try {
                 process.inputStream.bufferedReader().useLines { lines ->
                     lines.filter(LogFilter::keep).forEach { raw ->
-                        onLine(raw)
+                        runCatching { onLine(raw) }
                         if (log.length() > 2_000_000) log.renameTo(File(log.path + ".1"))
                         log.appendText(Redactor.clean(raw) + "\n")
                     }
@@ -73,7 +75,7 @@ class ProcessHost(private val paths: RuntimePaths) {
                     (if (code > 128) tr(" (dihentikan sinyal ${code - 128})", " (killed by signal ${code - 128})") else "") + " ---\n")
             }
             handle.exitCode = code
-            onExit(code)
+            runCatching { onExit(code) }
         }
         return handle
     }
@@ -83,7 +85,8 @@ class ProcessHost(private val paths: RuntimePaths) {
         val handle = running[id]
         if (handle != null && handle.rootMode && handle.exitCode == null) {
             val pidFile = File(paths.rootfs, "tmp/pondok-$id.pid").path
-            ProcessBuilder("su", "-c", "kill -TERM -- -\$(cat '$pidFile') 2>/dev/null").start().waitFor()
+            // Empty or missing pid file (startup race) must never signal an empty target.
+            ProcessBuilder("su", "-c", "p=\$(cat '$pidFile' 2>/dev/null); [ -n \"\$p\" ] && kill -TERM -- -\$p 2>/dev/null").start().waitFor()
         }
         reap(id)
         handle ?: return
@@ -129,10 +132,17 @@ class ProcessHost(private val paths: RuntimePaths) {
 
     fun tail(id: String, lines: Int = 200): String =
         log(id).takeIf { it.isFile }?.let { file ->
-            java.io.RandomAccessFile(file, "r").use { raf ->
-                raf.seek(maxOf(0, raf.length() - 64_000))
-                val bytes = ByteArray((raf.length() - raf.filePointer).toInt()).also { raf.readFully(it) }
-                String(bytes).lines().takeLast(lines).joinToString("\n")
-            }
+            // clearLog() can truncate the file while this runs; never compute a negative size.
+            runCatching {
+                java.io.RandomAccessFile(file, "r").use { raf ->
+                    val start = maxOf(0, raf.length() - 64_000)
+                    raf.seek(start)
+                    val size = (raf.length() - start).toInt().coerceAtLeast(0)
+                    if (size == 0) "" else {
+                        val bytes = ByteArray(size).also { raf.readFully(it) }
+                        String(bytes).lines().takeLast(lines).joinToString("\n")
+                    }
+                }
+            }.getOrDefault("")
         }.orEmpty()
 }
