@@ -1,5 +1,10 @@
 # Riwayat perubahan
 
+## [0.7.5] - 2026-12-23
+
+### Diubah
+- Tombol "Jadikan utama" / "Make featured" dihapus dari halaman Program latar.
+
 ## [0.7.4] - 2026-12-23
 
 ### Ditambahkan

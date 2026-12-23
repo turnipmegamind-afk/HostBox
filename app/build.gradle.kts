@@ -14,8 +14,8 @@ android {
         applicationId = "id.hostbox"
         minSdk = 24
         targetSdk = 35
-        versionCode = 24
-        versionName = "0.7.4"
+        versionCode = 25
+        versionName = "0.7.5"
         buildConfigField("boolean", "TUNNEL", "true")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
