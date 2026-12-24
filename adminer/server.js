@@ -317,7 +317,9 @@ const api = {
     const format = body.format === 'sql' ? 'sql' : 'csv';
     return withConn(s, db, async (c) => {
       const t = e.table(db, body.schema, table);
-      const [r] = await c.query(`SELECT * FROM ${t}`);
+      const [r] = format === 'sql'
+        ? await c.query(`SELECT * FROM ${t}`, [], { binary: true })
+        : await c.query(`SELECT * FROM ${t}`);
       if (format === 'csv') return { raw: toCSV(r.columns, r.rows), type: 'text/csv', file: `${table}.csv` };
       const lines = [
         tr(lang, `-- Ekspor dari Adminer HostBox (${e.name})`, `-- Export from Adminer HostBox (${e.name})`),
