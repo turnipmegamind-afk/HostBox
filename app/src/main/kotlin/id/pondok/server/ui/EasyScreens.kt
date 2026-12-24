@@ -86,8 +86,8 @@ private fun setUpProfile(vm: MainViewModel, worker: Worker) = vm.controller.subm
     // npm replaces node_modules, so never leave the bot running while it happens.
     vm.controller.setWorker(worker.id, false)
     if (!vm.paths.guest("/usr/bin/npm").exists()) vm.controller.installPresetNow(Preset.NODE)
-    if (vm.paths.guest("$dir/package.json").exists() && !vm.paths.guest("$dir/node_modules").exists()) {
-        vm.controller.npmInstallNow(worker)
+    if (vm.paths.guest("$dir/package.json").exists()) {
+        if (!vm.scripts.useBundledModules(worker)) vm.controller.npmInstallNow(worker)
     }
 }
 
