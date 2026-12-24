@@ -54,6 +54,8 @@ class Controller(
     private val pairGen = AtomicInteger(0)
     private val tunnelGen = AtomicInteger(0)
     private val wakeAlarmAt = AtomicLong(0)
+    /** Set only while a backup pauses bots; desired state in the database is untouched. */
+    @Volatile private var workersPaused = false
 
     fun submit(label: String, job: suspend () -> Unit) {
         pendingJobs.incrementAndGet()
@@ -71,6 +73,25 @@ class Controller(
             }
         }
         if (dao.allWorkers().any { it.desired } || dao.allServices().any { it.desired }) wakeService()
+    }
+
+    /** Stops live bots for a short task, without touching desired state, then lets them restart. */
+    suspend fun <T> withWorkersPaused(block: suspend () -> T): T = mutex.withLock {
+        check(!host.isAlive("pair")) { tr("Hentikan proses pairing sebelum membuat cadangan", "Stop the pairing process before making a backup") }
+        check(!TerminalStore.hasRunningScript()) { tr("Tutup terminal script yang masih berjalan sebelum membuat cadangan", "Close running script terminals before making a backup") }
+        workersPaused = true
+        try {
+            val live = host.activeIds.filter { it.startsWith("worker-") }
+            live.forEach { host.stop(it) }
+            check(live.none { host.isAlive(it) }) { tr("Program latar belum berhenti; cadangan dibatalkan", "A background program did not stop; backup cancelled") }
+            for (id in live) {
+                status.remove(id)
+                id.removePrefix("worker-").toLongOrNull()?.let { dao.workerStatus(it, "STOPPED") }
+            }
+            block()
+        } finally {
+            workersPaused = false
+        }
     }
 
     suspend fun setWorker(id: Long, run: Boolean) = mutex.withLock {
@@ -145,6 +166,7 @@ class Controller(
         val schedules = dao.allSchedules().filter { it.enabled }.associateBy { it.workerId }
         val now = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
         for (worker in dao.allWorkers()) {
+            if (workersPaused) continue
             val id = "worker-${worker.id}"
             val schedule = schedules[worker.id]
             val awake = schedule?.let { runCatching { ActiveWindow(it.wakeMinute, it.sleepMinute).isActive(now) }.getOrDefault(true) } ?: true

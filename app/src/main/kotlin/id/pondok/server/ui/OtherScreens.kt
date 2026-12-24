@@ -119,9 +119,9 @@ fun BackupScreen(vm: MainViewModel) = Page {
     var version by remember { mutableIntStateOf(0) }
     var preview by remember { mutableStateOf<Pair<File, List<String>>?>(null) }
     val list = remember(version) { vm.backups.list() }
-    Section(tr("Peringatan", "Warning")) { Text(tr("Cadangan berisi sesi bot dan data pribadi, jadi jangan dibagikan. Database tidak termasuk dalam cadangan.", "Backups contain bot sessions and personal data, so don't share them. Databases are not included.")) }
+    Section(tr("Peringatan", "Warning")) { Text(tr("Cadangan berisi sesi bot dan data pribadi, jadi jangan dibagikan. Database tidak termasuk dalam cadangan. Bot yang sedang berjalan akan dijeda sebentar saat cadangan dibuat.", "Backups contain bot sessions and personal data, so don't share them. Databases are not included. Running bots will pause briefly while the backup is created.")) }
     Buttons {
-        Button({ vm.controller.submit(tr("Membuat cadangan", "Creating backup")) { vm.backups.create(); version++ } }) { Text(tr("Buat cadangan", "Create backup")) }
+        Button({ vm.controller.submit(tr("Membuat cadangan", "Creating backup")) { vm.controller.withWorkersPaused { vm.backups.create() }; version++ } }) { Text(tr("Buat cadangan", "Create backup")) }
         TextButton({ version++ }) { Text(tr("Muat ulang", "Refresh")) }
     }
     preview?.let { (file, names) ->
