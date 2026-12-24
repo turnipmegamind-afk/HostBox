@@ -138,6 +138,18 @@ class BootReceiver : BroadcastReceiver() {
     }
 }
 
+class PackageReplacedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val pending = goAsync()
+        kotlin.concurrent.thread(name = "package-replaced") {
+            try {
+                runCatching { kotlinx.coroutines.runBlocking { org.koin.core.context.GlobalContext.get().get<Controller>().recover() } }
+            } finally { pending.finish() }
+        }
+    }
+}
+
 class BootWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params), org.koin.core.component.KoinComponent {
     override suspend fun doWork(): Result {
         val settings: SettingsStore by inject()
@@ -145,7 +157,11 @@ class BootWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val controller: Controller by inject()
         val enabled = settings.app.first().startOnBoot
         dao.allWorkers().forEach { dao.workerDesired(it.id, enabled && it.startOnBoot) }
-        if (!enabled) { dao.allServices().forEach { dao.save(it.copy(desired = false)) }; return Result.success() }
+        if (!enabled) {
+            dao.allWorkers().forEach { dao.workerStatus(it.id, "STOPPED") }
+            dao.allServices().forEach { dao.save(it.copy(desired = false)) }
+            return Result.success()
+        }
         return try { controller.wakeService(); Result.success() } catch (e: IllegalStateException) { Result.retry() }
     }
 

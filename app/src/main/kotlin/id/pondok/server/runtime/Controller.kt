@@ -63,6 +63,16 @@ class Controller(
 
     fun wakeService() = ContextCompat.startForegroundService(context, Intent(context, LinuxRuntimeService::class.java))
 
+    /** Corrects stale DB statuses after process death and wakes the service if work is desired. */
+    suspend fun recover() {
+        for (worker in dao.allWorkers()) {
+            if (!worker.desired && worker.status != "FAILED" && worker.status != "STOPPED" && !host.isAlive("worker-${worker.id}")) {
+                dao.workerStatus(worker.id, "STOPPED")
+            }
+        }
+        if (dao.allWorkers().any { it.desired } || dao.allServices().any { it.desired }) wakeService()
+    }
+
     suspend fun setWorker(id: Long, run: Boolean) = mutex.withLock {
         dao.workerDesired(id, run)
         status.remove("worker-$id")
