@@ -1,5 +1,18 @@
 # Riwayat perubahan
 
+## [0.7.7] - 2026-12-24
+
+### Diperbaiki
+- **Token Telegram tersimpan terikat ke bot pemiliknya**, sehingga bot lain tidak memakai token bot sebelumnya.
+- **Worker dan layanan pulih setelah aplikasi diperbarui atau perangkat dinyalakan ulang**: status macet dibersihkan dan program latar yang aktif dijalankan kembali.
+- **Modul bot bawaan memakai versi yang kompatibel**: versi Baileys dan Pino diperiksa, modul tidak dipasang bila tidak cocok, dan build WhatsApp memakai lockfile serta mewajibkan Baileys 6.7.22 atau lebih baru.
+- **Bot tetap mencoba saat offline**: kegagalan jaringan tidak langsung dihitung sebagai gagal final; notifikasi dikirim saat bot benar-benar gagal dan izin notifikasi tersedia.
+- **Instalasi ulang komponen tidak menghilangkan modul**: pemasangan ulang berjalan bila perlu, dan kegagalan npm saat offline mempertahankan atau memulihkan `node_modules` serta lockfile lama.
+- **Cadangan lebih aman**: bot dijeda selama pencadangan, sisa berkas sementara dibersihkan, dan berkas yang berubah atau hilang tidak membuat cadangan gagal.
+- **Ekspor SQL Adminer mempertahankan BLOB** sebagai nilai biner MariaDB/PostgreSQL, dan URL permintaan yang rusak dibalas HTTP 400 tanpa mematikan Adminer.
+- **Memutus WhatsApp membersihkan semua sesi**: folder `sesi`, `session`, dan subfolder yang memiliki `creds.json` berisi akun dihapus tanpa mengikuti symlink atau menghapus folder script.
+- **Workflow pengujian** menjalankan tes Adminer dan Gradle di GitHub Actions.
+
 ## [0.7.6] - 2026-12-24
 
 ### Diperbaiki

@@ -155,6 +155,33 @@ class WorkerTest {
         assertEquals(1, crash(running().copy(failures = 3), uptime = 120_000).failures)
     }
 
+    @Test fun offlineCrashesKeepRetryingWithoutFailing() {
+        val onlineDefault = WorkerStateMachine(autoRestart = true)
+        var s = onlineDefault.next(onlineDefault.next(WorkerStatus(), WorkerEvent.Start), WorkerEvent.Spawned)
+        repeat(20) {
+            s = onlineDefault.next(s, WorkerEvent.Exited(1, 10, offline = true))
+            assertNotEquals(WorkerState.FAILED, s.state)
+            assertEquals(WorkerState.BACKOFF, s.state)
+            assertEquals(0, s.failures)
+            assertEquals(60_000L, s.retryDelayMs)
+            s = onlineDefault.next(onlineDefault.next(s, WorkerEvent.RetryDue), WorkerEvent.Spawned)
+        }
+        s = onlineDefault.next(s, WorkerEvent.Exited(1, 10))
+        assertEquals(WorkerState.BACKOFF, s.state)
+        assertNotEquals(WorkerState.FAILED, s.state)
+    }
+
+    @Test fun ninthOnlineCrashFails() {
+        val onlineDefault = WorkerStateMachine(autoRestart = true)
+        var s = onlineDefault.next(onlineDefault.next(WorkerStatus(), WorkerEvent.Start), WorkerEvent.Spawned)
+        repeat(8) {
+            s = onlineDefault.next(s, WorkerEvent.Exited(1, 10))
+            assertNotEquals(WorkerState.FAILED, s.state)
+            s = onlineDefault.next(onlineDefault.next(s, WorkerEvent.RetryDue), WorkerEvent.Spawned)
+        }
+        assertEquals(WorkerState.FAILED, onlineDefault.next(s, WorkerEvent.Exited(1, 10)).state)
+    }
+
     @Test fun detectsDeadService() {
         assertEquals(Health.DEAD, HealthCheck.evaluate(true, false, false, 100))
         assertEquals(Health.STARTING, HealthCheck.evaluate(true, true, false, 100))
@@ -165,6 +192,17 @@ class WorkerTest {
     @Test fun scheduleWrapsMidnight() {
         val night = ActiveWindow(22 * 60, 6 * 60)
         assertTrue(night.isActive(23 * 60)); assertTrue(night.isActive(0)); assertFalse(night.isActive(12 * 60))
+    }
+
+    @Test fun savedTelegramTokenOwnership() {
+        fun uses(dir: String, id: Long, selected: Long, env: String = "", file: String = "") =
+            BotTokens.usesSavedTelegramToken(dir, id, selected, env, file)
+        assertTrue(uses("/root/bots/telegram", 1, 99))
+        assertTrue(uses("/root/scripts/a", 5, 5))
+        assertFalse(uses("/root/scripts/a", 5, 5, file = "BOT_TOKEN=own\n"))
+        assertFalse(uses("/root/scripts/a", 5, 5, env = "BOT_TOKEN=own"))
+        assertFalse(uses("/root/scripts/a", 5, 6))
+        assertFalse(uses("/root/other", 5, 5))
     }
 }
 
@@ -204,6 +242,24 @@ class BackupTest {
         assertTrue(NodeModules.skipInBackup("root/bots/whatsapp/node_modules"))
         assertFalse(NodeModules.skipInBackup("root/scripts/bot/vendor/y/node_modules"))
     }
+
+    @Test fun findsWhatsAppSessionFoldersWithoutFollowingSymlinks() {
+        val root = tmp.newFolder("bot")
+        File(root, "sesi").mkdirs()
+        File(root, "session").mkdirs()
+        val auth = File(root, "auth").apply { mkdirs(); File(this, "creds.json").writeText("{\"account\":{}}") }
+        File(root, "data").apply { mkdirs(); File(this, "creds.json").writeText("{}") }
+        val outside = File(tmp.root, "outside").apply { mkdirs(); File(this, "creds.json").writeText("{\"account\":{}}") }
+        JvmFs.symlink(outside.path, File(root, "linked"))
+        val linkedCreds = File(root, "linkedcreds").apply { mkdirs() }
+        JvmFs.symlink(File(outside, "creds.json").path, File(linkedCreds, "creds.json"))
+        assertTrue(WhatsAppSessions.hasSession(root, JvmFs))
+        assertEquals(setOf("sesi", "session", auth.name), WhatsAppSessions.sessionDirs(root, JvmFs).map { it.name }.toSet())
+        val linkedRoot = File(tmp.root, "linked-root")
+        JvmFs.symlink(root.path, linkedRoot)
+        assertFalse(WhatsAppSessions.hasSession(linkedRoot, JvmFs))
+        assertTrue(WhatsAppSessions.sessionDirs(linkedRoot, JvmFs).isEmpty())
+    }
 }
 
 class TextTest {
@@ -238,6 +294,8 @@ class TextTest {
 }
 
 class ScriptTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private fun syntaxOk(script: String) {
         val process = ProcessBuilder("sh", "-c", "bash -n").redirectErrorStream(true).start()
         process.outputStream.use { it.write(script.toByteArray()) }
@@ -250,6 +308,108 @@ class ScriptTest {
         for (lan in listOf(false, true)) ServiceKind.values().forEach { syntaxOk(it.startScript(lan)) }
         Preset.values().forEach { syntaxOk(it.installScript()); syntaxOk(it.removeScript()); syntaxOk(it.sizeScript()) }
         syntaxOk(ChrootCommand.script("/r o'ot", listOf("/bin/bash", "-c", "echo 'x'"), "/root", mapOf("A" to "b'c")))
+    }
+
+    @Test fun bundledBaileysVersionMatching() {
+        val bundled = "6.7.24"
+        listOf("6.7.18", "6.7.x", "~6.7.0", "^6.5.0", "*").forEach { assertTrue(it, NpmVersions.matches(bundled, it)) }
+        listOf("^7.0.0", "7.0.0-rc.9", "6.8.0", "6.8.x", "latest", "npm:furina-baileys@1.0.5").forEach {
+            assertFalse(it, NpmVersions.matches(bundled, it))
+        }
+    }
+
+    private fun runFakeNpm(work: File, npmBody: String): Int {
+        val bin = File(tmp.root, "bin").apply { mkdirs() }
+        fun fake(name: String, body: String) {
+            val file = File(bin, name)
+            file.writeText("#!/bin/sh\n$body\n")
+            assertTrue(file.setExecutable(true))
+        }
+        fake("npm", npmBody)
+        fake("sleep", "exit 0")
+        val builder = ProcessBuilder("sh", "-c", NpmInstallScript.script(File(tmp.root, "npm-cache").path))
+        builder.directory(work)
+        builder.redirectErrorStream(true)
+        builder.environment()["PATH"] = bin.path + File.pathSeparator + builder.environment()["PATH"]
+        builder.environment()["NPM_LOG"] = File(tmp.root, "npm.log").path
+        val process = builder.start()
+        val output = process.inputStream.bufferedReader().readText()
+        val code = process.waitFor()
+        assertTrue("npm script failed unexpectedly: $output", output.isEmpty())
+        return code
+    }
+
+    private fun oldProject(): File = File(tmp.root, "work").apply {
+        mkdirs()
+        File(this, "node_modules").apply { mkdirs(); File(this, "old.txt").writeText("old") }
+        File(this, "package-lock.json").writeText("old-lock")
+    }
+
+    @Test fun npmInstallSuccessReplacesModulesAndCleansBackup() {
+        val work = oldProject()
+        File(work, "node_modules.trash").apply { mkdirs(); File(this, "stale.txt").writeText("stale") }
+        File(work, "package-lock.json.trash").writeText("stale")
+        val code = runFakeNpm(work, """
+            echo called >> "${'$'}NPM_LOG"
+            mkdir -p node_modules
+            echo new > node_modules/new.txt
+            echo new-lock > package-lock.json
+            exit 0
+        """.trimIndent())
+        assertEquals(0, code)
+        assertEquals("new", File(work, "node_modules/new.txt").readText().trim())
+        assertFalse(File(work, "node_modules/old.txt").exists())
+        assertEquals("new-lock", File(work, "package-lock.json").readText().trim())
+        assertFalse(File(work, "node_modules.bak").exists())
+        assertFalse(File(work, "package-lock.json.bak").exists())
+        assertFalse(File(work, "node_modules.trash").exists())
+        assertFalse(File(work, "package-lock.json.trash").exists())
+        assertEquals(1, File(tmp.root, "npm.log").readLines().size)
+    }
+
+    @Test fun npmInstallFailureRestoresOldModules() {
+        val work = oldProject()
+        File(work, "node_modules.trash").apply { mkdirs(); File(this, "stale.txt").writeText("stale") }
+        File(work, "package-lock.json.trash").writeText("stale")
+        val code = runFakeNpm(work, """
+            echo called >> "${'$'}NPM_LOG"
+            mkdir -p node_modules
+            echo partial > node_modules/partial.txt
+            echo partial-lock > package-lock.json
+            exit 7
+        """.trimIndent())
+        assertEquals(7, code)
+        assertEquals("old", File(work, "node_modules/old.txt").readText())
+        assertFalse(File(work, "node_modules/partial.txt").exists())
+        assertEquals("old-lock", File(work, "package-lock.json").readText())
+        assertFalse(File(work, "node_modules.bak").exists())
+        assertFalse(File(work, "package-lock.json.bak").exists())
+        assertFalse(File(work, "node_modules.trash").exists())
+        assertFalse(File(work, "package-lock.json.trash").exists())
+        assertEquals(3, File(tmp.root, "npm.log").readLines().size)
+    }
+
+    @Test fun npmInstallFailureAfterInterruptedRunRestoresIntactBackup() {
+        val work = tmp.newFolder("work")
+        File(work, "node_modules.bak").apply { mkdirs(); File(this, "old.txt").writeText("old") }
+        File(work, "package-lock.json.bak").writeText("old-lock")
+        File(work, "node_modules").apply { mkdirs(); File(this, "partial.txt").writeText("partial") }
+        File(work, "package-lock.json").writeText("partial-lock")
+        File(work, "node_modules.trash").mkdirs()
+        val code = runFakeNpm(work, """
+            echo called >> "${'$'}NPM_LOG"
+            mkdir -p node_modules
+            echo partial > node_modules/partial.txt
+            echo partial-lock > package-lock.json
+            exit 9
+        """.trimIndent())
+        assertEquals(9, code)
+        assertEquals("old", File(work, "node_modules/old.txt").readText())
+        assertFalse(File(work, "node_modules/partial.txt").exists())
+        assertEquals("old-lock", File(work, "package-lock.json").readText())
+        assertFalse(File(work, "node_modules.bak").exists())
+        assertFalse(File(work, "package-lock.json.bak").exists())
+        assertFalse(File(work, "node_modules.trash").exists())
     }
 }
 

@@ -24,11 +24,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.pondok.core.PathSandbox
 import id.pondok.core.Preset
 import id.pondok.core.ServiceKind
+import id.pondok.core.WhatsAppSessions
 import id.pondok.server.R
 import id.pondok.server.UiPrefs
 import id.pondok.server.data.Worker
+import id.pondok.server.runtime.AndroidFs
 import id.pondok.server.runtime.TerminalStore
 import id.pondok.server.runtime.deleteRecursivelySafe
 import kotlinx.coroutines.Dispatchers
@@ -86,27 +89,31 @@ private fun setUpProfile(vm: MainViewModel, worker: Worker) = vm.controller.subm
     // npm replaces node_modules, so never leave the bot running while it happens.
     vm.controller.setWorker(worker.id, false)
     if (!vm.paths.guest("/usr/bin/npm").exists()) vm.controller.installPresetNow(Preset.NODE)
-    if (vm.paths.guest("$dir/package.json").exists() && !vm.paths.guest("$dir/node_modules").exists()) {
-        vm.controller.npmInstallNow(worker)
+    if (vm.paths.guest("$dir/package.json").exists()) {
+        if (!vm.scripts.useBundledModules(worker)) vm.controller.npmInstallNow(worker)
     }
 }
 
 /** True when the script already has a WhatsApp session on disk (e.g. paired earlier from the terminal). */
 private fun profileHasSession(vm: MainViewModel, dir: String): Boolean {
-    val root = vm.paths.guest(dir)
-    if (!root.isDirectory) return false
+    val root = runCatching { PathSandbox(vm.paths.rootfs, AndroidFs).resolve(dir, followLast = false) }.getOrNull() ?: return false
     // Session folders are named differently by different scripts; any creds.json with an account counts.
-    return root.listFiles().orEmpty().filter { it.isDirectory }.any { sub ->
-        runCatching { "\"account\"" in java.io.File(sub, "creds.json").readText() }.getOrDefault(false)
-    }
+    return WhatsAppSessions.hasSession(root, AndroidFs)
 }
 
-/** Switches which bot the page works with without stopping any running bot. */
-private fun pickProfile(vm: MainViewModel, context: android.content.Context, whatsapp: Boolean, id: Long) {
+private fun deleteWhatsAppSessions(vm: MainViewModel, dir: String) {
+    val root = runCatching { PathSandbox(vm.paths.rootfs, AndroidFs).resolve(dir, followLast = false) }.getOrNull() ?: return
+    WhatsAppSessions.sessionDirs(root, AndroidFs).forEach { it.deleteRecursivelySafe() }
+}
+
+/** Switches which bot the page works with. Only a Telegram bot using the saved token is stopped. */
+private fun pickProfile(vm: MainViewModel, context: android.content.Context, whatsapp: Boolean, old: Worker?, id: Long) {
+    val stopOld = !whatsapp && old != null && old.id != id && vm.controller.usesSavedTelegramToken(old)
     UiPrefs.setBotProfile(context, whatsapp, id)
     vm.io {
         vm.controller.stopPair()
         vm.controller.pairingStatus.value = ""
+        if (stopOld) old?.let { vm.controller.setWorker(it.id, false) }
     }
 }
 
@@ -190,9 +197,9 @@ fun BotScreen(vm: MainViewModel, type: String, open: (Route) -> Unit) = Page {
         Text(tr("Bot yang dipakai", "Bot to use"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(tr("Pilih bot bawaan HostBox atau script yang sudah Anda impor.", "Choose the built-in HostBox bot or a script you imported."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Buttons {
-            FilterChip(!isProfile, { pickProfile(vm, context, whatsapp, 0L) }, { Text(tr("Bawaan HostBox", "HostBox built-in")) })
+            FilterChip(!isProfile, { pickProfile(vm, context, whatsapp, worker, 0L) }, { Text(tr("Bawaan HostBox", "HostBox built-in")) })
             scripts.forEach { s ->
-                FilterChip(profile?.id == s.id, { pickProfile(vm, context, whatsapp, s.id) }, { Text(s.name) })
+                FilterChip(profile?.id == s.id, { pickProfile(vm, context, whatsapp, worker, s.id) }, { Text(s.name) })
             }
         }
         if (scripts.isEmpty()) TextButton({ open(Route.SCRIPTS) }) { Text(tr("Impor script bot", "Import a bot script")) }
@@ -282,8 +289,7 @@ fun BotScreen(vm: MainViewModel, type: String, open: (Route) -> Unit) = Page {
                 vm.io {
                     vm.controller.setWorker(worker.id, false)
                     vm.controller.stopPair()
-                    if (isProfile) listOf("sesi", "session").forEach { vm.paths.guest("${profile!!.directory}/$it").deleteRecursivelySafe() }
-                    else vm.paths.guest("/root/bots/whatsapp/session").deleteRecursivelySafe()
+                    deleteWhatsAppSessions(vm, worker.directory)
                     vm.controller.pairingStatus.value = ""
                 }
             }

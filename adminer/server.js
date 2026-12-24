@@ -317,7 +317,9 @@ const api = {
     const format = body.format === 'sql' ? 'sql' : 'csv';
     return withConn(s, db, async (c) => {
       const t = e.table(db, body.schema, table);
-      const [r] = await c.query(`SELECT * FROM ${t}`);
+      const [r] = format === 'sql'
+        ? await c.query(`SELECT * FROM ${t}`, [], { binary: true })
+        : await c.query(`SELECT * FROM ${t}`);
       if (format === 'csv') return { raw: toCSV(r.columns, r.rows), type: 'text/csv', file: `${table}.csv` };
       const lines = [
         tr(lang, `-- Ekspor dari Adminer HostBox (${e.name})`, `-- Export from Adminer HostBox (${e.name})`),
@@ -354,7 +356,12 @@ function serveStatic(req, res, pathname) {
 
 // ---------- server ----------
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://local');
+  let url;
+  try { url = new URL(req.url, 'http://local'); }
+  catch {
+    const lang = req.headers['x-lang'] === 'en' ? 'en' : 'id';
+    return send(res, 400, { error: tr(lang, 'URL tidak valid', 'Invalid URL') });
+  }
   req.lang = (req.headers['x-lang'] === 'en' || url.searchParams.get('lang') === 'en') ? 'en' : 'id';
   const handler = api[`${req.method} ${url.pathname}`];
   if (!handler) {

@@ -2,14 +2,21 @@ package id.pondok.server.runtime
 
 import id.pondok.server.tr
 import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import id.pondok.core.*
 import id.pondok.server.Lang
+import id.pondok.server.MainActivity
+import id.pondok.server.R
 import id.pondok.server.UiPrefs
 import id.pondok.server.data.*
 import kotlinx.coroutines.channels.Channel
@@ -54,6 +61,8 @@ class Controller(
     private val pairGen = AtomicInteger(0)
     private val tunnelGen = AtomicInteger(0)
     private val wakeAlarmAt = AtomicLong(0)
+    /** Set only while a backup pauses bots; desired state in the database is untouched. */
+    @Volatile private var workersPaused = false
 
     fun submit(label: String, job: suspend () -> Unit) {
         pendingJobs.incrementAndGet()
@@ -63,10 +72,54 @@ class Controller(
 
     fun wakeService() = ContextCompat.startForegroundService(context, Intent(context, LinuxRuntimeService::class.java))
 
+    /** Corrects stale DB statuses after process death and wakes the service if work is desired. */
+    suspend fun recover() {
+        for (worker in dao.allWorkers()) {
+            if (!worker.desired && worker.status != "FAILED" && worker.status != "STOPPED" && !host.isAlive("worker-${worker.id}")) {
+                dao.workerStatus(worker.id, "STOPPED")
+            }
+        }
+        if (dao.allWorkers().any { it.desired } || dao.allServices().any { it.desired }) wakeService()
+    }
+
+    /** Stops live bots for a short task, without touching desired state, then lets them restart. */
+    suspend fun <T> withWorkersPaused(block: suspend () -> T): T {
+        var paused = false
+        try {
+            mutex.withLock {
+                check(!host.isAlive("pair")) { tr("Hentikan proses pairing sebelum membuat cadangan", "Stop the pairing process before making a backup") }
+                check(!TerminalStore.hasRunningScript()) { tr("Tutup terminal script yang masih berjalan sebelum membuat cadangan", "Close running script terminals before making a backup") }
+                workersPaused = true
+                paused = true
+                val live = host.activeIds.filter { it.startsWith("worker-") }
+                live.forEach { host.stop(it) }
+                check(live.none { host.isAlive(it) }) { tr("Program latar belum berhenti; cadangan dibatalkan", "A background program did not stop; backup cancelled") }
+                for (id in live) {
+                    status.remove(id)
+                    id.removePrefix("worker-").toLongOrNull()?.let { dao.workerStatus(it, "STOPPED") }
+                }
+            }
+            return block()
+        } finally {
+            if (paused) workersPaused = false
+        }
+    }
+
     suspend fun setWorker(id: Long, run: Boolean) = mutex.withLock {
         dao.workerDesired(id, run)
         status.remove("worker-$id")
         val worker = dao.worker(id)
+        if (run && worker != null && usesSavedTelegramToken(worker)) {
+            for (other in dao.allWorkers()) {
+                if (other.id == id || !usesSavedTelegramToken(other)) continue
+                status.remove("worker-${other.id}")
+                if (other.directory.startsWith("/root/scripts/")) TerminalStore.close("script-${other.name}")
+                host.stop("worker-${other.id}")
+                dao.workerDesired(other.id, false)
+                dao.workerStatus(other.id, "STOPPED")
+                dao.audit(AuditEvent(time = System.currentTimeMillis(), action = "worker ${other.id} stop"))
+            }
+        }
         // A script running in the pairing terminal keeps its own session; close it so the worker
         // never runs next to a duplicate copy of the same bot.
         if (worker != null && worker.directory.startsWith("/root/scripts/")) TerminalStore.close("script-${worker.name}")
@@ -124,6 +177,7 @@ class Controller(
         val schedules = dao.allSchedules().filter { it.enabled }.associateBy { it.workerId }
         val now = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
         for (worker in dao.allWorkers()) {
+            if (workersPaused) continue
             val id = "worker-${worker.id}"
             val schedule = schedules[worker.id]
             val awake = schedule?.let { runCatching { ActiveWindow(it.wakeMinute, it.sleepMinute).isActive(now) }.getOrDefault(true) } ?: true
@@ -160,9 +214,10 @@ class Controller(
     private suspend fun supervise(id: String, autoRestart: Boolean, spawn: suspend ((Int) -> Unit) -> Unit) {
         val machine = WorkerStateMachine(autoRestart)
         var current = status[id] ?: WorkerStatus()
+        val wasFailed = current.state == WorkerState.FAILED
         val handle = host.handle(id)
         if (current.state == WorkerState.RUNNING && handle?.exitCode != null) {
-            current = machine.next(current, WorkerEvent.Exited(handle.exitCode!!, handle.uptime))
+            current = machine.next(current, WorkerEvent.Exited(handle.exitCode!!, handle.uptime, !isOnline()))
             retryAt[id] = SystemClock.elapsedRealtime() + current.retryDelayMs
         }
         current = when (current.state) {
@@ -185,10 +240,49 @@ class Controller(
             }
         }
         status[id] = current
+        if (!wasFailed && current.state == WorkerState.FAILED) {
+            id.removePrefix("worker-").toLongOrNull()?.takeIf { id.startsWith("worker-") }
+                ?.let { dao.worker(it) }?.let { notifyWorkerFailed(it) }
+        }
         // A program that finished (auto-restart off) or gave up after repeated failures is no
         // longer desired, so the UI toggle turns off and the service can idle.
         if (current.state == WorkerState.STOPPED || current.state == WorkerState.FAILED) {
             if (id.startsWith("worker-")) id.removePrefix("worker-").toLongOrNull()?.let { dao.workerDesired(it, false) }
+        }
+    }
+
+    private fun isOnline(): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return true
+        val caps = manager.getNetworkCapabilities(manager.activeNetwork ?: return false) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    private fun notifyWorkerFailed(worker: Worker) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        runCatching {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(NotificationChannel(
+                    "worker-failed", tr("Bot gagal", "Bot failed"), NotificationManager.IMPORTANCE_DEFAULT,
+                ))
+            }
+            val open = PendingIntent.getActivity(
+                context, 0, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notification = NotificationCompat.Builder(context, "worker-failed")
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle(tr("Bot gagal dijalankan", "Bot failed to run"))
+                .setContentText(tr(
+                    "${worker.name} berhenti setelah gagal berulang kali. Ketuk untuk membuka HostBox.",
+                    "${worker.name} stopped after failing repeatedly. Tap to open HostBox.",
+                ))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+            manager.notify("worker-failed", worker.id.toInt(), notification)
         }
     }
 
@@ -221,8 +315,14 @@ class Controller(
         }.onFailure { wakeAlarmAt.set(0) }
     }
 
+    /** Bot bawaan Telegram, atau script terpilih yang tidak membawa BOT_TOKEN sendiri. */
+    fun usesSavedTelegramToken(worker: Worker): Boolean {
+        val envFile = runCatching { paths.guest("${worker.directory}/.env").readText() }.getOrDefault("")
+        return BotTokens.usesSavedTelegramToken(worker.directory, worker.id, UiPrefs.tgProfileId, worker.environment, envFile)
+    }
+
     private fun botSecrets(worker: Worker): Map<String, String> = when {
-        worker.directory == "/root/bots/telegram" || worker.id == UiPrefs.tgProfileId ->
+        usesSavedTelegramToken(worker) ->
             listOfNotNull(secrets.get("telegram_token")?.let { "BOT_TOKEN" to it }).toMap()
         worker.directory == "/root/bots/whatsapp" ->
             listOfNotNull(secrets.get("wa_owner")?.let { "OWNER_NUMBER" to it }).toMap()
@@ -357,8 +457,7 @@ class Controller(
         setWorker(worker.id, false)
         run(
             "npm-${worker.id}",
-            "for i in 1 2 3; do rm -rf node_modules package-lock.json /tmp/npm-cache; " +
-                "npm install --omit=dev --no-audit --no-fund --maxsockets=1 --cache /tmp/npm-cache && exit 0; sleep 5; done; exit 1",
+            NpmInstallScript.script(),
             worker.directory,
             env = mapOf("PONDOK_L2S" to "0"),
         )
@@ -369,6 +468,7 @@ class Controller(
      * environment and the code is redacted from the log.
      */
     suspend fun startPairing(number: String) {
+        check(!workersPaused) { tr("Pairing tidak tersedia saat cadangan sedang berjalan", "Pairing is unavailable while a backup is running") }
         require(number.matches(Regex("\\d{10,15}"))) { tr("Masukkan nomor lengkap diawali kode negara (62), tanpa spasi", "Enter the full number starting with the country code (e.g. 62), no spaces") }
         stopPair()
         val gen = pairGen.incrementAndGet()
@@ -403,6 +503,7 @@ class Controller(
      * paired earlier keep their session folder, so this is only needed the first time.
      */
     suspend fun startProfilePairing(worker: Worker, number: String) {
+        check(!workersPaused) { tr("Pairing tidak tersedia saat cadangan sedang berjalan", "Pairing is unavailable while a backup is running") }
         require(number.matches(Regex("\\d{10,15}"))) { tr("Masukkan nomor lengkap diawali kode negara (62), tanpa spasi", "Enter the full number starting with the country code (e.g. 62), no spaces") }
         stopPair()
         val gen = pairGen.incrementAndGet()

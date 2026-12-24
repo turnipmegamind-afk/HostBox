@@ -33,6 +33,8 @@ object TerminalStore {
 
     fun isRunning(key: String): Boolean = sessions[key]?.isRunning == true
 
+    fun hasRunningScript(): Boolean = sessions.any { (key, session) -> key.startsWith("script-") && session.isRunning }
+
     /** Ends the session (and whatever it runs) and forgets it, so the next open starts fresh. */
     fun close(key: String) {
         val session = sessions.remove(key) ?: return

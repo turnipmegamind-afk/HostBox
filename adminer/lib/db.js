@@ -11,9 +11,9 @@ for (const oid of [20, 1082, 1083, 1114, 1184, 1266]) {
   pg.types.setTypeParser(oid, (v) => v);
 }
 
-function clean(v) {
+function clean(v, preserveBuffers = true) {
   if (v === null || v === undefined) return null;
-  if (Buffer.isBuffer(v)) return '0x' + v.toString('hex');
+  if (Buffer.isBuffer(v)) return preserveBuffers ? v : '0x' + v.toString('hex');
   if (v instanceof Date) return v.toISOString();
   if (typeof v === 'bigint') return v.toString();
   if (typeof v === 'object') return JSON.stringify(v);
@@ -43,12 +43,13 @@ const maria = {
       connectTimeout: 8000,
     });
     return {
-      async query(sql, params) {
+      async query(sql, params, options = {}) {
+        const binary = options.binary === true;
         const [res, fields] = await c.query({ sql, rowsAsArray: true }, params || []);
         const multi = Array.isArray(fields) && fields.length > 0 &&
           (Array.isArray(fields[0]) || fields[0] == null);
         const one = (r, f) => Array.isArray(f)
-          ? { columns: f.map((x) => x.name), rows: r.map((row) => row.map(clean)), affected: null }
+          ? { columns: f.map((x) => x.name), rows: r.map((row) => row.map((v) => clean(v, binary))), affected: null }
           : { columns: [], rows: [], affected: r.affectedRows, insertId: r.insertId || null };
         return multi ? res.map((r, i) => one(r, fields[i])) : [one(res, fields)];
       },
@@ -70,6 +71,7 @@ const maria = {
   table: (db, schema, name) => maria.quote(db) + '.' + maria.quote(name),
   literal(v) {
     if (v === null || v === undefined) return 'NULL';
+    if (Buffer.isBuffer(v)) return "X'" + v.toString('hex') + "'";
     if (typeof v === 'number' || typeof v === 'boolean') return String(Number(v));
     return "'" + String(v).replace(/\\/g, '\\\\').replace(/'/g, "''") + "'";
   },
@@ -100,13 +102,14 @@ const postgres = {
     c.on('error', () => {});
     await c.connect();
     return {
-      async query(sql, params) {
+      async query(sql, params, options = {}) {
+        const binary = options.binary === true;
         const q = { text: sql, rowMode: 'array' };
         if (params && params.length) q.values = params;
         const res = await c.query(q);
         const list = Array.isArray(res) ? res : [res];
         return list.map((r) => (r.fields && r.fields.length)
-          ? { columns: r.fields.map((f) => f.name), rows: r.rows.map((row) => row.map(clean)), affected: null }
+          ? { columns: r.fields.map((f) => f.name), rows: r.rows.map((row) => row.map((v) => clean(v, binary))), affected: null }
           : { columns: [], rows: [], affected: r.rowCount, command: r.command });
       },
       close: () => c.end().catch(() => {}),
@@ -140,6 +143,7 @@ const postgres = {
   table: (db, schema, name) => postgres.quote(schema || 'public') + '.' + postgres.quote(name),
   literal(v) {
     if (v === null || v === undefined) return 'NULL';
+    if (Buffer.isBuffer(v)) return "'\\x" + v.toString('hex') + "'::bytea";
     if (typeof v === 'number') return String(v);
     if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
     return "'" + String(v).replace(/'/g, "''") + "'";
@@ -153,4 +157,4 @@ const postgres = {
 
 const engines = { mariadb: maria, postgresql: postgres };
 
-module.exports = { engines };
+module.exports = { engines, clean };

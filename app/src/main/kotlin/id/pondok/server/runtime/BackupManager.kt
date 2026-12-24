@@ -21,36 +21,51 @@ class BackupManager(private val paths: RuntimePaths, private val dao: PondokDao)
 
     suspend fun create(): File {
         check(paths.installed) { tr("Debian belum terpasang", "Debian is not installed") }
+        paths.backups.listFiles { f -> f.isFile && f.name.startsWith("backup-") && f.name.endsWith(".part") }?.forEach { it.delete() }
         val name = BackupRotation.fileName(SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()))
         val part = File(paths.backups, "$name.part")
         val workers = dao.allWorkers()
         val schedules = dao.allSchedules()
-        ZipOutputStream(part.outputStream().buffered()).use { zip ->
-            add(zip, paths.guest("/root"), "root")
-            add(zip, paths.guest("/var/www"), "var/www")
-            fun meta(entry: String, json: JSONArray) {
-                zip.putNextEntry(ZipEntry("meta/$entry")); zip.write(json.toString().toByteArray()); zip.closeEntry()
+        var complete = false
+        try {
+            ZipOutputStream(part.outputStream().buffered()).use { zip ->
+                add(zip, paths.guest("/root"), "root")
+                add(zip, paths.guest("/var/www"), "var/www")
+                fun meta(entry: String, json: JSONArray) {
+                    zip.putNextEntry(ZipEntry("meta/$entry")); zip.write(json.toString().toByteArray()); zip.closeEntry()
+                }
+                meta("workers.json", JSONArray(workers.map {
+                    JSONObject().put("id", it.id).put("name", it.name).put("directory", it.directory).put("command", it.command)
+                        .put("environment", it.environment).put("autoRestart", it.autoRestart).put("startOnBoot", it.startOnBoot)
+                }))
+                meta("schedules.json", JSONArray(schedules.map {
+                    JSONObject().put("workerId", it.workerId).put("wake", it.wakeMinute).put("sleep", it.sleepMinute).put("enabled", it.enabled)
+                }))
             }
-            meta("workers.json", JSONArray(workers.map {
-                JSONObject().put("id", it.id).put("name", it.name).put("directory", it.directory).put("command", it.command)
-                    .put("environment", it.environment).put("autoRestart", it.autoRestart).put("startOnBoot", it.startOnBoot)
-            }))
-            meta("schedules.json", JSONArray(schedules.map {
-                JSONObject().put("workerId", it.workerId).put("wake", it.wakeMinute).put("sleep", it.sleepMinute).put("enabled", it.enabled)
-            }))
+            val target = File(paths.backups, name)
+            check(part.renameTo(target)) { tr("Gagal menyimpan cadangan", "Could not save the backup") }
+            dao.save(Backup(name, System.currentTimeMillis(), target.length()))
+            BackupRotation.rotate(paths.backups, 7)
+            complete = true
+            return target
+        } finally {
+            if (!complete) part.delete()
         }
-        val target = File(paths.backups, name)
-        check(part.renameTo(target)) { tr("Gagal menyimpan cadangan", "Could not save the backup") }
-        dao.save(Backup(name, System.currentTimeMillis(), target.length()))
-        BackupRotation.rotate(paths.backups, 7)
-        return target
     }
 
     private fun add(zip: ZipOutputStream, file: File, name: String) {
         if (AndroidFs.readLink(file) != null || file.name in excluded || NodeModules.skipInBackup(name)) return
         if (file.isDirectory) file.listFiles()?.forEach { add(zip, it, "$name/${it.name}") }
         else if (file.isFile) {
-            zip.putNextEntry(ZipEntry(name)); file.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
+            val input = try { file.inputStream() } catch (e: java.io.FileNotFoundException) {
+                if (!file.exists()) return
+                throw e
+            }
+            input.use {
+                zip.putNextEntry(ZipEntry(name))
+                it.copyTo(zip)
+                zip.closeEntry()
+            }
         }
     }
 
