@@ -92,8 +92,45 @@ class ScriptManager(private val context: Context, private val paths: RuntimePath
         if (!manifest.isFile) return false
         val needed = org.json.JSONObject(manifest.readText()).optJSONObject("dependencies") ?: return true
         if (needed.keys().asSequence().any { it != "@whiskeysockets/baileys" && it != "pino" }) return false
+        val bundled = bundledModuleVersions() ?: return false
+        for (name in needed.keys()) {
+            val requested = needed.opt(name) as? String ?: return false
+            if (!NpmVersions.matches(bundled[name] ?: return false, requested)) return false
+        }
         unpackModules(worker.directory)
         return true
+    }
+
+    private fun bundledModuleVersions(): Map<String, String>? {
+        val found = HashMap<String, String>()
+        try {
+            context.assets.open("wa-modules.zip").use { input ->
+                java.util.zip.ZipInputStream(input).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        val path = entry.name.removePrefix("./")
+                        val name = when (path) {
+                            "@whiskeysockets/baileys/package.json" -> "@whiskeysockets/baileys"
+                            "pino/package.json" -> "pino"
+                            else -> continue
+                        }
+                        val bytes = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val n = zip.read(buffer)
+                            if (n < 0) break
+                            bytes.write(buffer, 0, n)
+                            if (bytes.size() > 65536) return null
+                        }
+                        val version = org.json.JSONObject(bytes.toString("UTF-8")).optString("version")
+                        if (version.isNotEmpty()) found[name] = version
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            return null
+        }
+        return found.takeIf { it.keys.containsAll(listOf("@whiskeysockets/baileys", "pino")) }
     }
 
     /** Replaces node_modules with the copy built into the APK. Without it, npm is used instead. */

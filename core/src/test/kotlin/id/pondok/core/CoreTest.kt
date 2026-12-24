@@ -262,6 +262,14 @@ class ScriptTest {
         Preset.values().forEach { syntaxOk(it.installScript()); syntaxOk(it.removeScript()); syntaxOk(it.sizeScript()) }
         syntaxOk(ChrootCommand.script("/r o'ot", listOf("/bin/bash", "-c", "echo 'x'"), "/root", mapOf("A" to "b'c")))
     }
+
+    @Test fun bundledBaileysVersionMatching() {
+        val bundled = "6.7.24"
+        listOf("6.7.18", "6.7.x", "~6.7.0", "^6.5.0", "*").forEach { assertTrue(it, NpmVersions.matches(bundled, it)) }
+        listOf("^7.0.0", "7.0.0-rc.9", "6.8.0", "6.8.x", "latest", "npm:furina-baileys@1.0.5").forEach {
+            assertFalse(it, NpmVersions.matches(bundled, it))
+        }
+    }
 }
 
 class PairingLogTest {
