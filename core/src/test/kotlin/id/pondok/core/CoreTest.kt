@@ -198,6 +198,12 @@ class BackupTest {
         assertEquals("new", File(tmp.root, "t/f").readText())
         assertFalse(File(tmp.root, "t.before-restore").exists())
     }
+
+    @Test fun skipsOnlyProjectNodeModulesInBackup() {
+        assertTrue(NodeModules.skipInBackup("root/scripts/bot/node_modules"))
+        assertTrue(NodeModules.skipInBackup("root/bots/whatsapp/node_modules"))
+        assertFalse(NodeModules.skipInBackup("root/scripts/bot/vendor/y/node_modules"))
+    }
 }
 
 class TextTest {
@@ -287,6 +293,17 @@ class TreeImportTest {
             TreeImport.copy(Node("p", kids = listOf(Node("a", "12345"))), tmp.newFolder(), JvmFs, ExtractLimits(maxBytes = 2))
         }
     }
+
+    @Test fun skipsOnlyProjectNodeModulesInFolder() {
+        val dest = tmp.newFolder()
+        val tree = Node("p", kids = listOf(
+            Node("node_modules", kids = listOf(Node("a", "top"))),
+            Node("vendor", kids = listOf(Node("y", kids = listOf(Node("node_modules", kids = listOf(Node("a", "nested"))))))),
+        ))
+        assertEquals(1, TreeImport.copy(tree, dest, JvmFs, skip = { NodeModules.skipInFolder(it) }))
+        assertFalse(File(dest, "node_modules/a").exists())
+        assertEquals("nested", File(dest, "vendor/y/node_modules/a").readText())
+    }
 }
 
 class ProcessTreeTest {
@@ -333,5 +350,18 @@ class ZipSkipTest {
         val input = zip("node_modules/a" to "", "node_modules/b" to "", "index.js" to "x")
         SafeZip.extract(input, dest, JvmFs, ExtractLimits(maxEntries = 1)) { "node_modules" in it.split('/') }
         assertTrue(File(dest, "index.js").exists())
+    }
+
+    @Test fun skipsOnlyProjectNodeModulesInZip() {
+        val dest = tmp.newFolder()
+        val input = zip(
+            "node_modules/a" to "top",
+            "bot/node_modules/a" to "wrapped",
+            "bot/vendor/y/node_modules/a" to "nested",
+        )
+        SafeZip.extract(input, dest, JvmFs, skip = { NodeModules.skipInZip(it) })
+        assertFalse(File(dest, "node_modules/a").exists())
+        assertFalse(File(dest, "bot/node_modules/a").exists())
+        assertEquals("nested", File(dest, "bot/vendor/y/node_modules/a").readText())
     }
 }

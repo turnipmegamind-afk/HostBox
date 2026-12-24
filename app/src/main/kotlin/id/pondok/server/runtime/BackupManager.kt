@@ -15,7 +15,7 @@ import java.util.zip.ZipOutputStream
 
 /** Backs up /root, /var/www, workers and schedules. Database files are not included. */
 class BackupManager(private val paths: RuntimePaths, private val dao: PondokDao) {
-    private val excluded = setOf("node_modules", ".cache", ".npm")
+    private val excluded = setOf(".cache", ".npm")
 
     fun list(): List<File> = paths.backups.listFiles { f -> f.name.endsWith(".zip") }.orEmpty().sortedByDescending { it.name }
 
@@ -47,7 +47,7 @@ class BackupManager(private val paths: RuntimePaths, private val dao: PondokDao)
     }
 
     private fun add(zip: ZipOutputStream, file: File, name: String) {
-        if (AndroidFs.readLink(file) != null || file.name in excluded) return
+        if (AndroidFs.readLink(file) != null || file.name in excluded || NodeModules.skipInBackup(name)) return
         if (file.isDirectory) file.listFiles()?.forEach { add(zip, it, "$name/${it.name}") }
         else if (file.isFile) {
             zip.putNextEntry(ZipEntry(name)); file.inputStream().use { it.copyTo(zip) }; zip.closeEntry()

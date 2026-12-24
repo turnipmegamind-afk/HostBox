@@ -17,7 +17,7 @@ class ScriptManager(private val context: Context, private val paths: RuntimePath
         require(Validate.isName(name)) { tr("Nama hanya boleh berisi huruf kecil, angka, - atau _", "Names may only contain lowercase letters, digits, - or _") }
         val staging = File(paths.base, "script.tmp").apply { deleteRecursivelySafe() }
         try {
-            SafeZip.extract(input, staging, AndroidFs, ExtractLimits(20_000, 256L shl 20)) { "node_modules" in it.split('/') }
+            SafeZip.extract(input, staging, AndroidFs, ExtractLimits(20_000, 256L shl 20)) { NodeModules.skipInZip(it) }
             val top = staging.listFiles().orEmpty()
             val source = top.singleOrNull()?.takeIf { it.isDirectory && it.name !in preserved } ?: staging
             return install(name, source, clean, directory(name))
@@ -30,7 +30,7 @@ class ScriptManager(private val context: Context, private val paths: RuntimePath
         require(Validate.isName(name)) { tr("Nama hanya boleh berisi huruf kecil, angka, - atau _", "Names may only contain lowercase letters, digits, - or _") }
         val staging = File(paths.base, "script.tmp").apply { deleteRecursivelySafe() }
         try {
-            TreeImport.copy(source, staging, AndroidFs, ExtractLimits(20_000, 256L shl 20), skip = { it == "node_modules" })
+            TreeImport.copy(source, staging, AndroidFs, ExtractLimits(20_000, 256L shl 20), skip = { NodeModules.skipInFolder(it) })
             return install(name, staging, clean, directory(name))
         } finally {
             staging.deleteRecursivelySafe()

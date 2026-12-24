@@ -33,9 +33,9 @@ object TreeImport {
                 if (name.isEmpty() || name == "." || name == ".." || '/' in name || '\u0000' in name) {
                     throw UnsafePathException("Nama tidak aman: $name")
                 }
-                if (skip(name)) continue
-                if (++entries > limits.maxEntries) throw IOException("Terlalu banyak berkas")
                 val path = if (prefix.isEmpty()) name else "$prefix/$name"
+                if (skip(path)) continue
+                if (++entries > limits.maxEntries) throw IOException("Terlalu banyak berkas")
                 val target = sandbox.resolve(path, followLast = false)
                 if (fs.readLink(target) != null) throw UnsafePathException("Menimpa symlink: $path")
                 if (child.isDirectory) {

@@ -351,7 +351,8 @@ fun AboutScreen() = Page {
     ), color = MaterialTheme.colorScheme.onSurfaceVariant)
     Fold(tr("Riwayat versi", "Version history"), startOpen = false) {
         Text(tr(
-            "0.7.5: tombol Jadikan utama dihapus dari halaman Program latar.\n" +
+            "0.7.6: library node_modules bersarang di script tidak lagi hilang saat impor atau cadangan, dan memilih bot lain di halaman Bot tidak mematikan bot yang sedang berjalan.\n" +
+                "0.7.5: tombol Jadikan utama dihapus dari halaman Program latar.\n" +
                 "0.7.4: gambar menu bot script dideteksi otomatis dan bot aktif dimulai ulang setelah diganti, halaman panjang dapat dilipat, diagnosis bot dan daftar log diperbarui, serta impor/ekspor berkas lebih aman.\n" +
                 "0.7.3: Adminer tersedia dalam bahasa Inggris, pilihan script utama dihapus, riwayat versi dan kredit diperbarui, dan gambar menu WhatsApp bisa dipakai untuk bot script.\n" +
                 "0.7.2: status program dan layanan lebih andal, bot tidak berjalan ganda, kode pairing disamarkan, akses Keystore dipindah ke latar belakang, jadwal tidur hemat baterai, dan perbaikan tunnel serta bot JS.\n" +
@@ -374,7 +375,8 @@ fun AboutScreen() = Page {
                 "0.3.0: layar Berkas baru dan impor folder.\n" +
                 "0.2.0: tampilan untuk pemula.\n" +
                 "0.1.0: rilis awal.",
-            "0.7.5: removed the Make featured button from Background programs.\n" +
+            "0.7.6: nested script node_modules are no longer dropped on import or backup, and choosing another bot on the Bot page no longer stops a running bot.\n" +
+                "0.7.5: removed the Make featured button from Background programs.\n" +
                 "0.7.4: script bots detect their menu image automatically and restart when it changes, long pages fold, bot diagnostics and the log list refresh, and file import/export is safer.\n" +
                 "0.7.3: English in Adminer, removed featured scripts, updated version history and credits, and WhatsApp menu images now work for script bots.\n" +
                 "0.7.2: more reliable program and service status, no duplicate bots, redacted pairing codes, Keystore access moved off the main thread, battery-friendly sleep schedules, and tunnel and JS bot fixes.\n" +
