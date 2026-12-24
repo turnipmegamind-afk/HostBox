@@ -78,7 +78,9 @@ Uji inti tanpa Android SDK: `sh test-core.sh` (perlu Gradle 8.14.3) dan `node --
 - Port di bawah 1024 tidak tersedia; tidak ada systemd, Docker, atau modul kernel.
 - AIController (AI offline) **belum dibuat**.
 - Database tidak ikut backup; buat dump manual. Backup tidak menyimpan permission dan symlink,
-  dan `node_modules` dilewati, jadi jalankan "Perbarui kode" atau `npm install` setelah restore.
+  dan hanya `node_modules` milik proyek utama yang dilewati; `node_modules` bersarang di dalam script
+  impor (`root/scripts/...`) ikut dicadangkan. Setelah restore, jalankan "Perbarui kode" atau
+  `npm install` untuk dependensi proyek utama bila perlu.
 - Socket lokal PostgreSQL memakai `trust` (autentikasi peer tidak bekerja di proot): semua script
   di dalam Debian bisa mengakses database sebagai superuser. MariaDB memakai password acak di `/root/.my.cnf`.
 - Mode root membuat berkas milik root yang bisa tidak terbaca di mode tanpa root.
