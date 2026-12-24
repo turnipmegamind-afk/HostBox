@@ -162,8 +162,13 @@ class WorkerTest {
             s = onlineDefault.next(s, WorkerEvent.Exited(1, 10, offline = true))
             assertNotEquals(WorkerState.FAILED, s.state)
             assertEquals(WorkerState.BACKOFF, s.state)
+            assertEquals(0, s.failures)
+            assertEquals(60_000L, s.retryDelayMs)
             s = onlineDefault.next(onlineDefault.next(s, WorkerEvent.RetryDue), WorkerEvent.Spawned)
         }
+        s = onlineDefault.next(s, WorkerEvent.Exited(1, 10))
+        assertEquals(WorkerState.BACKOFF, s.state)
+        assertNotEquals(WorkerState.FAILED, s.state)
     }
 
     @Test fun ninthOnlineCrashFails() {

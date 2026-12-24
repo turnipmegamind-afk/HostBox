@@ -42,11 +42,12 @@ class WorkerStateMachine(
         }
         val failures = when {
             event.uptimeMs >= stableAfterMs -> 1
-            event.offline -> maxOf(1, current.failures)
+            event.offline -> current.failures
             else -> current.failures + 1
         }
         if (!event.offline && failures > maxFailures) return WorkerStatus(WorkerState.FAILED, failures)
-        val delay = minOf(maxDelayMs, baseDelayMs shl minOf(failures - 1, 16))
+        val delay = if (event.offline && event.uptimeMs < stableAfterMs) 60_000L
+            else minOf(maxDelayMs, baseDelayMs shl minOf(failures - 1, 16))
         return WorkerStatus(WorkerState.BACKOFF, failures, delay)
     }
 }
