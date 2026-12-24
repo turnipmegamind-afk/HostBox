@@ -1,5 +1,14 @@
 # Riwayat perubahan
 
+## [0.7.6] - 2026-12-24
+
+### Diperbaiki
+- **Library bawaan script tidak lagi hilang saat impor**: hanya `node_modules` milik proyek utama
+  yang dilewati saat impor ZIP atau folder; `node_modules` bersarang di dalam script ikut tersimpan.
+- **Cadangan mempertahankan library script impor**: hanya `node_modules` proyek utama yang dilewati.
+- **Memilih bot lain tidak mematikan bot yang sedang berjalan**: mengganti pilihan di halaman Bot
+  kini hanya mengganti bot yang ditampilkan dan membatalkan pairing, tanpa menghentikan worker lama.
+
 ## [0.7.5] - 2026-12-23
 
 ### Diubah
