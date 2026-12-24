@@ -101,12 +101,14 @@ private fun profileHasSession(vm: MainViewModel, dir: String): Boolean {
     }
 }
 
-/** Switches which bot the page works with without stopping any running bot. */
-private fun pickProfile(vm: MainViewModel, context: android.content.Context, whatsapp: Boolean, id: Long) {
+/** Switches which bot the page works with. Only a Telegram bot using the saved token is stopped. */
+private fun pickProfile(vm: MainViewModel, context: android.content.Context, whatsapp: Boolean, old: Worker?, id: Long) {
+    val stopOld = !whatsapp && old != null && old.id != id && vm.controller.usesSavedTelegramToken(old)
     UiPrefs.setBotProfile(context, whatsapp, id)
     vm.io {
         vm.controller.stopPair()
         vm.controller.pairingStatus.value = ""
+        if (stopOld) old?.let { vm.controller.setWorker(it.id, false) }
     }
 }
 
@@ -190,9 +192,9 @@ fun BotScreen(vm: MainViewModel, type: String, open: (Route) -> Unit) = Page {
         Text(tr("Bot yang dipakai", "Bot to use"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(tr("Pilih bot bawaan HostBox atau script yang sudah Anda impor.", "Choose the built-in HostBox bot or a script you imported."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Buttons {
-            FilterChip(!isProfile, { pickProfile(vm, context, whatsapp, 0L) }, { Text(tr("Bawaan HostBox", "HostBox built-in")) })
+            FilterChip(!isProfile, { pickProfile(vm, context, whatsapp, worker, 0L) }, { Text(tr("Bawaan HostBox", "HostBox built-in")) })
             scripts.forEach { s ->
-                FilterChip(profile?.id == s.id, { pickProfile(vm, context, whatsapp, s.id) }, { Text(s.name) })
+                FilterChip(profile?.id == s.id, { pickProfile(vm, context, whatsapp, worker, s.id) }, { Text(s.name) })
             }
         }
         if (scripts.isEmpty()) TextButton({ open(Route.SCRIPTS) }) { Text(tr("Impor script bot", "Import a bot script")) }

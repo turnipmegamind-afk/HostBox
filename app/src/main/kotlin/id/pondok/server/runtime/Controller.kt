@@ -67,6 +67,17 @@ class Controller(
         dao.workerDesired(id, run)
         status.remove("worker-$id")
         val worker = dao.worker(id)
+        if (run && worker != null && usesSavedTelegramToken(worker)) {
+            for (other in dao.allWorkers()) {
+                if (other.id == id || !usesSavedTelegramToken(other)) continue
+                status.remove("worker-${other.id}")
+                if (other.directory.startsWith("/root/scripts/")) TerminalStore.close("script-${other.name}")
+                host.stop("worker-${other.id}")
+                dao.workerDesired(other.id, false)
+                dao.workerStatus(other.id, "STOPPED")
+                dao.audit(AuditEvent(time = System.currentTimeMillis(), action = "worker ${other.id} stop"))
+            }
+        }
         // A script running in the pairing terminal keeps its own session; close it so the worker
         // never runs next to a duplicate copy of the same bot.
         if (worker != null && worker.directory.startsWith("/root/scripts/")) TerminalStore.close("script-${worker.name}")
@@ -221,8 +232,14 @@ class Controller(
         }.onFailure { wakeAlarmAt.set(0) }
     }
 
+    /** Bot bawaan Telegram, atau script terpilih yang tidak membawa BOT_TOKEN sendiri. */
+    fun usesSavedTelegramToken(worker: Worker): Boolean {
+        val envFile = runCatching { paths.guest("${worker.directory}/.env").readText() }.getOrDefault("")
+        return BotTokens.usesSavedTelegramToken(worker.directory, worker.id, UiPrefs.tgProfileId, worker.environment, envFile)
+    }
+
     private fun botSecrets(worker: Worker): Map<String, String> = when {
-        worker.directory == "/root/bots/telegram" || worker.id == UiPrefs.tgProfileId ->
+        usesSavedTelegramToken(worker) ->
             listOfNotNull(secrets.get("telegram_token")?.let { "BOT_TOKEN" to it }).toMap()
         worker.directory == "/root/bots/whatsapp" ->
             listOfNotNull(secrets.get("wa_owner")?.let { "OWNER_NUMBER" to it }).toMap()

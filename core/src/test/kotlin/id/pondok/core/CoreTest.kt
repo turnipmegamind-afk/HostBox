@@ -166,6 +166,17 @@ class WorkerTest {
         val night = ActiveWindow(22 * 60, 6 * 60)
         assertTrue(night.isActive(23 * 60)); assertTrue(night.isActive(0)); assertFalse(night.isActive(12 * 60))
     }
+
+    @Test fun savedTelegramTokenOwnership() {
+        fun uses(dir: String, id: Long, selected: Long, env: String = "", file: String = "") =
+            BotTokens.usesSavedTelegramToken(dir, id, selected, env, file)
+        assertTrue(uses("/root/bots/telegram", 1, 99))
+        assertTrue(uses("/root/scripts/a", 5, 5))
+        assertFalse(uses("/root/scripts/a", 5, 5, file = "BOT_TOKEN=own\n"))
+        assertFalse(uses("/root/scripts/a", 5, 5, env = "BOT_TOKEN=own"))
+        assertFalse(uses("/root/scripts/a", 5, 6))
+        assertFalse(uses("/root/other", 5, 5))
+    }
 }
 
 class BackupTest {
