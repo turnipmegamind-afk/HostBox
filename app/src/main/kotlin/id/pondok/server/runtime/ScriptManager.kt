@@ -139,6 +139,8 @@ class ScriptManager(private val context: Context, private val paths: RuntimePath
         val modules = paths.guest("$directory/node_modules")
         modules.deleteRecursivelySafe()
         context.assets.open("wa-modules.zip").use { SafeZip.extract(it, modules, AndroidFs, ExtractLimits(50_000, 512L shl 20)) }
+        paths.guest("$directory/node_modules.bak").deleteRecursivelySafe()
+        paths.guest("$directory/package-lock.json.bak").deleteRecursivelySafe()
     }
 
     private suspend fun install(name: String, source: File, clean: Boolean, guestDir: String): Worker {

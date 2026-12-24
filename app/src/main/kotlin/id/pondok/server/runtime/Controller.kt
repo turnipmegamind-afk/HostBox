@@ -453,26 +453,7 @@ class Controller(
         setWorker(worker.id, false)
         run(
             "npm-${worker.id}",
-            """
-                rm -rf node_modules.bak package-lock.json.bak
-                if [ -e node_modules ] || [ -L node_modules ]; then mv node_modules node_modules.bak || exit ${'$'}?; fi
-                if [ -e package-lock.json ] || [ -L package-lock.json ]; then mv package-lock.json package-lock.json.bak || exit ${'$'}?; fi
-                code=1
-                for i in 1 2 3; do
-                  rm -rf node_modules package-lock.json /tmp/npm-cache
-                  npm install --omit=dev --no-audit --no-fund --maxsockets=1 --cache /tmp/npm-cache
-                  code=${'$'}?
-                  if [ "${'$'}code" -eq 0 ]; then
-                    rm -rf node_modules.bak package-lock.json.bak
-                    exit 0
-                  fi
-                  if [ "${'$'}i" -lt 3 ]; then sleep 5; fi
-                done
-                rm -rf node_modules package-lock.json /tmp/npm-cache
-                if [ -e node_modules.bak ] || [ -L node_modules.bak ]; then mv node_modules.bak node_modules || exit ${'$'}?; fi
-                if [ -e package-lock.json.bak ] || [ -L package-lock.json.bak ]; then mv package-lock.json.bak package-lock.json || exit ${'$'}?; fi
-                exit "${'$'}code"
-            """.trimIndent(),
+            NpmInstallScript.script(),
             worker.directory,
             env = mapOf("PONDOK_L2S" to "0"),
         )

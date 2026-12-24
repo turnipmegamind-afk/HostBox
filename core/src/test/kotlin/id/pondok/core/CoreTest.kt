@@ -294,6 +294,8 @@ class TextTest {
 }
 
 class ScriptTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private fun syntaxOk(script: String) {
         val process = ProcessBuilder("sh", "-c", "bash -n").redirectErrorStream(true).start()
         process.outputStream.use { it.write(script.toByteArray()) }
@@ -314,6 +316,100 @@ class ScriptTest {
         listOf("^7.0.0", "7.0.0-rc.9", "6.8.0", "6.8.x", "latest", "npm:furina-baileys@1.0.5").forEach {
             assertFalse(it, NpmVersions.matches(bundled, it))
         }
+    }
+
+    private fun runFakeNpm(work: File, npmBody: String): Int {
+        val bin = File(tmp.root, "bin").apply { mkdirs() }
+        fun fake(name: String, body: String) {
+            val file = File(bin, name)
+            file.writeText("#!/bin/sh\n$body\n")
+            assertTrue(file.setExecutable(true))
+        }
+        fake("npm", npmBody)
+        fake("sleep", "exit 0")
+        val builder = ProcessBuilder("sh", "-c", NpmInstallScript.script(File(tmp.root, "npm-cache").path))
+        builder.directory(work)
+        builder.redirectErrorStream(true)
+        builder.environment()["PATH"] = bin.path + File.pathSeparator + builder.environment()["PATH"]
+        builder.environment()["NPM_LOG"] = File(tmp.root, "npm.log").path
+        val process = builder.start()
+        val output = process.inputStream.bufferedReader().readText()
+        val code = process.waitFor()
+        assertTrue("npm script failed unexpectedly: $output", output.isEmpty())
+        return code
+    }
+
+    private fun oldProject(): File = File(tmp.root, "work").apply {
+        mkdirs()
+        File(this, "node_modules").apply { mkdirs(); File(this, "old.txt").writeText("old") }
+        File(this, "package-lock.json").writeText("old-lock")
+    }
+
+    @Test fun npmInstallSuccessReplacesModulesAndCleansBackup() {
+        val work = oldProject()
+        File(work, "node_modules.trash").apply { mkdirs(); File(this, "stale.txt").writeText("stale") }
+        File(work, "package-lock.json.trash").writeText("stale")
+        val code = runFakeNpm(work, """
+            echo called >> "${'$'}NPM_LOG"
+            mkdir -p node_modules
+            echo new > node_modules/new.txt
+            echo new-lock > package-lock.json
+            exit 0
+        """.trimIndent())
+        assertEquals(0, code)
+        assertEquals("new", File(work, "node_modules/new.txt").readText().trim())
+        assertFalse(File(work, "node_modules/old.txt").exists())
+        assertEquals("new-lock", File(work, "package-lock.json").readText().trim())
+        assertFalse(File(work, "node_modules.bak").exists())
+        assertFalse(File(work, "package-lock.json.bak").exists())
+        assertFalse(File(work, "node_modules.trash").exists())
+        assertFalse(File(work, "package-lock.json.trash").exists())
+        assertEquals(1, File(tmp.root, "npm.log").readLines().size)
+    }
+
+    @Test fun npmInstallFailureRestoresOldModules() {
+        val work = oldProject()
+        File(work, "node_modules.trash").apply { mkdirs(); File(this, "stale.txt").writeText("stale") }
+        File(work, "package-lock.json.trash").writeText("stale")
+        val code = runFakeNpm(work, """
+            echo called >> "${'$'}NPM_LOG"
+            mkdir -p node_modules
+            echo partial > node_modules/partial.txt
+            echo partial-lock > package-lock.json
+            exit 7
+        """.trimIndent())
+        assertEquals(7, code)
+        assertEquals("old", File(work, "node_modules/old.txt").readText())
+        assertFalse(File(work, "node_modules/partial.txt").exists())
+        assertEquals("old-lock", File(work, "package-lock.json").readText())
+        assertFalse(File(work, "node_modules.bak").exists())
+        assertFalse(File(work, "package-lock.json.bak").exists())
+        assertFalse(File(work, "node_modules.trash").exists())
+        assertFalse(File(work, "package-lock.json.trash").exists())
+        assertEquals(3, File(tmp.root, "npm.log").readLines().size)
+    }
+
+    @Test fun npmInstallFailureAfterInterruptedRunRestoresIntactBackup() {
+        val work = tmp.newFolder("work")
+        File(work, "node_modules.bak").apply { mkdirs(); File(this, "old.txt").writeText("old") }
+        File(work, "package-lock.json.bak").writeText("old-lock")
+        File(work, "node_modules").apply { mkdirs(); File(this, "partial.txt").writeText("partial") }
+        File(work, "package-lock.json").writeText("partial-lock")
+        File(work, "node_modules.trash").mkdirs()
+        val code = runFakeNpm(work, """
+            echo called >> "${'$'}NPM_LOG"
+            mkdir -p node_modules
+            echo partial > node_modules/partial.txt
+            echo partial-lock > package-lock.json
+            exit 9
+        """.trimIndent())
+        assertEquals(9, code)
+        assertEquals("old", File(work, "node_modules/old.txt").readText())
+        assertFalse(File(work, "node_modules/partial.txt").exists())
+        assertEquals("old-lock", File(work, "package-lock.json").readText())
+        assertFalse(File(work, "node_modules.bak").exists())
+        assertFalse(File(work, "package-lock.json.bak").exists())
+        assertFalse(File(work, "node_modules.trash").exists())
     }
 }
 
