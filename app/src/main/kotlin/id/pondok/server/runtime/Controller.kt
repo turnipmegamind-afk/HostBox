@@ -83,21 +83,25 @@ class Controller(
     }
 
     /** Stops live bots for a short task, without touching desired state, then lets them restart. */
-    suspend fun <T> withWorkersPaused(block: suspend () -> T): T = mutex.withLock {
-        check(!host.isAlive("pair")) { tr("Hentikan proses pairing sebelum membuat cadangan", "Stop the pairing process before making a backup") }
-        check(!TerminalStore.hasRunningScript()) { tr("Tutup terminal script yang masih berjalan sebelum membuat cadangan", "Close running script terminals before making a backup") }
-        workersPaused = true
+    suspend fun <T> withWorkersPaused(block: suspend () -> T): T {
+        var paused = false
         try {
-            val live = host.activeIds.filter { it.startsWith("worker-") }
-            live.forEach { host.stop(it) }
-            check(live.none { host.isAlive(it) }) { tr("Program latar belum berhenti; cadangan dibatalkan", "A background program did not stop; backup cancelled") }
-            for (id in live) {
-                status.remove(id)
-                id.removePrefix("worker-").toLongOrNull()?.let { dao.workerStatus(it, "STOPPED") }
+            mutex.withLock {
+                check(!host.isAlive("pair")) { tr("Hentikan proses pairing sebelum membuat cadangan", "Stop the pairing process before making a backup") }
+                check(!TerminalStore.hasRunningScript()) { tr("Tutup terminal script yang masih berjalan sebelum membuat cadangan", "Close running script terminals before making a backup") }
+                workersPaused = true
+                paused = true
+                val live = host.activeIds.filter { it.startsWith("worker-") }
+                live.forEach { host.stop(it) }
+                check(live.none { host.isAlive(it) }) { tr("Program latar belum berhenti; cadangan dibatalkan", "A background program did not stop; backup cancelled") }
+                for (id in live) {
+                    status.remove(id)
+                    id.removePrefix("worker-").toLongOrNull()?.let { dao.workerStatus(it, "STOPPED") }
+                }
             }
-            block()
+            return block()
         } finally {
-            workersPaused = false
+            if (paused) workersPaused = false
         }
     }
 
@@ -464,6 +468,7 @@ class Controller(
      * environment and the code is redacted from the log.
      */
     suspend fun startPairing(number: String) {
+        check(!workersPaused) { tr("Pairing tidak tersedia saat cadangan sedang berjalan", "Pairing is unavailable while a backup is running") }
         require(number.matches(Regex("\\d{10,15}"))) { tr("Masukkan nomor lengkap diawali kode negara (62), tanpa spasi", "Enter the full number starting with the country code (e.g. 62), no spaces") }
         stopPair()
         val gen = pairGen.incrementAndGet()
@@ -498,6 +503,7 @@ class Controller(
      * paired earlier keep their session folder, so this is only needed the first time.
      */
     suspend fun startProfilePairing(worker: Worker, number: String) {
+        check(!workersPaused) { tr("Pairing tidak tersedia saat cadangan sedang berjalan", "Pairing is unavailable while a backup is running") }
         require(number.matches(Regex("\\d{10,15}"))) { tr("Masukkan nomor lengkap diawali kode negara (62), tanpa spasi", "Enter the full number starting with the country code (e.g. 62), no spaces") }
         stopPair()
         val gen = pairGen.incrementAndGet()
