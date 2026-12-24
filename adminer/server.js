@@ -356,7 +356,12 @@ function serveStatic(req, res, pathname) {
 
 // ---------- server ----------
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://local');
+  let url;
+  try { url = new URL(req.url, 'http://local'); }
+  catch {
+    const lang = req.headers['x-lang'] === 'en' ? 'en' : 'id';
+    return send(res, 400, { error: tr(lang, 'URL tidak valid', 'Invalid URL') });
+  }
   req.lang = (req.headers['x-lang'] === 'en' || url.searchParams.get('lang') === 'en') ? 'en' : 'id';
   const handler = api[`${req.method} ${url.pathname}`];
   if (!handler) {
