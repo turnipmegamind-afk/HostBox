@@ -237,6 +237,24 @@ class BackupTest {
         assertTrue(NodeModules.skipInBackup("root/bots/whatsapp/node_modules"))
         assertFalse(NodeModules.skipInBackup("root/scripts/bot/vendor/y/node_modules"))
     }
+
+    @Test fun findsWhatsAppSessionFoldersWithoutFollowingSymlinks() {
+        val root = tmp.newFolder("bot")
+        File(root, "sesi").mkdirs()
+        File(root, "session").mkdirs()
+        val auth = File(root, "auth").apply { mkdirs(); File(this, "creds.json").writeText("{\"account\":{}}") }
+        File(root, "data").apply { mkdirs(); File(this, "creds.json").writeText("{}") }
+        val outside = File(tmp.root, "outside").apply { mkdirs(); File(this, "creds.json").writeText("{\"account\":{}}") }
+        JvmFs.symlink(outside.path, File(root, "linked"))
+        val linkedCreds = File(root, "linkedcreds").apply { mkdirs() }
+        JvmFs.symlink(File(outside, "creds.json").path, File(linkedCreds, "creds.json"))
+        assertTrue(WhatsAppSessions.hasSession(root, JvmFs))
+        assertEquals(setOf("sesi", "session", auth.name), WhatsAppSessions.sessionDirs(root, JvmFs).map { it.name }.toSet())
+        val linkedRoot = File(tmp.root, "linked-root")
+        JvmFs.symlink(root.path, linkedRoot)
+        assertFalse(WhatsAppSessions.hasSession(linkedRoot, JvmFs))
+        assertTrue(WhatsAppSessions.sessionDirs(linkedRoot, JvmFs).isEmpty())
+    }
 }
 
 class TextTest {

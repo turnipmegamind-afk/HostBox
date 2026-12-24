@@ -24,11 +24,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.pondok.core.PathSandbox
 import id.pondok.core.Preset
 import id.pondok.core.ServiceKind
+import id.pondok.core.WhatsAppSessions
 import id.pondok.server.R
 import id.pondok.server.UiPrefs
 import id.pondok.server.data.Worker
+import id.pondok.server.runtime.AndroidFs
 import id.pondok.server.runtime.TerminalStore
 import id.pondok.server.runtime.deleteRecursivelySafe
 import kotlinx.coroutines.Dispatchers
@@ -93,12 +96,14 @@ private fun setUpProfile(vm: MainViewModel, worker: Worker) = vm.controller.subm
 
 /** True when the script already has a WhatsApp session on disk (e.g. paired earlier from the terminal). */
 private fun profileHasSession(vm: MainViewModel, dir: String): Boolean {
-    val root = vm.paths.guest(dir)
-    if (!root.isDirectory) return false
+    val root = runCatching { PathSandbox(vm.paths.rootfs, AndroidFs).resolve(dir, followLast = false) }.getOrNull() ?: return false
     // Session folders are named differently by different scripts; any creds.json with an account counts.
-    return root.listFiles().orEmpty().filter { it.isDirectory }.any { sub ->
-        runCatching { "\"account\"" in java.io.File(sub, "creds.json").readText() }.getOrDefault(false)
-    }
+    return WhatsAppSessions.hasSession(root, AndroidFs)
+}
+
+private fun deleteWhatsAppSessions(vm: MainViewModel, dir: String) {
+    val root = runCatching { PathSandbox(vm.paths.rootfs, AndroidFs).resolve(dir, followLast = false) }.getOrNull() ?: return
+    WhatsAppSessions.sessionDirs(root, AndroidFs).forEach { it.deleteRecursivelySafe() }
 }
 
 /** Switches which bot the page works with. Only a Telegram bot using the saved token is stopped. */
@@ -284,8 +289,7 @@ fun BotScreen(vm: MainViewModel, type: String, open: (Route) -> Unit) = Page {
                 vm.io {
                     vm.controller.setWorker(worker.id, false)
                     vm.controller.stopPair()
-                    if (isProfile) listOf("sesi", "session").forEach { vm.paths.guest("${profile!!.directory}/$it").deleteRecursivelySafe() }
-                    else vm.paths.guest("/root/bots/whatsapp/session").deleteRecursivelySafe()
+                    deleteWhatsAppSessions(vm, worker.directory)
                     vm.controller.pairingStatus.value = ""
                 }
             }
