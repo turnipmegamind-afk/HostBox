@@ -2,14 +2,21 @@ package id.pondok.server.runtime
 
 import id.pondok.server.tr
 import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import id.pondok.core.*
 import id.pondok.server.Lang
+import id.pondok.server.MainActivity
+import id.pondok.server.R
 import id.pondok.server.UiPrefs
 import id.pondok.server.data.*
 import kotlinx.coroutines.channels.Channel
@@ -203,9 +210,10 @@ class Controller(
     private suspend fun supervise(id: String, autoRestart: Boolean, spawn: suspend ((Int) -> Unit) -> Unit) {
         val machine = WorkerStateMachine(autoRestart)
         var current = status[id] ?: WorkerStatus()
+        val wasFailed = current.state == WorkerState.FAILED
         val handle = host.handle(id)
         if (current.state == WorkerState.RUNNING && handle?.exitCode != null) {
-            current = machine.next(current, WorkerEvent.Exited(handle.exitCode!!, handle.uptime))
+            current = machine.next(current, WorkerEvent.Exited(handle.exitCode!!, handle.uptime, !isOnline()))
             retryAt[id] = SystemClock.elapsedRealtime() + current.retryDelayMs
         }
         current = when (current.state) {
@@ -228,10 +236,49 @@ class Controller(
             }
         }
         status[id] = current
+        if (!wasFailed && current.state == WorkerState.FAILED) {
+            id.removePrefix("worker-").toLongOrNull()?.takeIf { id.startsWith("worker-") }
+                ?.let { dao.worker(it) }?.let { notifyWorkerFailed(it) }
+        }
         // A program that finished (auto-restart off) or gave up after repeated failures is no
         // longer desired, so the UI toggle turns off and the service can idle.
         if (current.state == WorkerState.STOPPED || current.state == WorkerState.FAILED) {
             if (id.startsWith("worker-")) id.removePrefix("worker-").toLongOrNull()?.let { dao.workerDesired(it, false) }
+        }
+    }
+
+    private fun isOnline(): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return true
+        val caps = manager.getNetworkCapabilities(manager.activeNetwork ?: return false) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    private fun notifyWorkerFailed(worker: Worker) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        runCatching {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(NotificationChannel(
+                    "worker-failed", tr("Bot gagal", "Bot failed"), NotificationManager.IMPORTANCE_DEFAULT,
+                ))
+            }
+            val open = PendingIntent.getActivity(
+                context, 0, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notification = NotificationCompat.Builder(context, "worker-failed")
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle(tr("Bot gagal dijalankan", "Bot failed to run"))
+                .setContentText(tr(
+                    "${worker.name} berhenti setelah gagal berulang kali. Ketuk untuk membuka HostBox.",
+                    "${worker.name} stopped after failing repeatedly. Tap to open HostBox.",
+                ))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+            manager.notify("worker-failed", worker.id.toInt(), notification)
         }
     }
 

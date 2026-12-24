@@ -155,6 +155,28 @@ class WorkerTest {
         assertEquals(1, crash(running().copy(failures = 3), uptime = 120_000).failures)
     }
 
+    @Test fun offlineCrashesKeepRetryingWithoutFailing() {
+        val onlineDefault = WorkerStateMachine(autoRestart = true)
+        var s = onlineDefault.next(onlineDefault.next(WorkerStatus(), WorkerEvent.Start), WorkerEvent.Spawned)
+        repeat(20) {
+            s = onlineDefault.next(s, WorkerEvent.Exited(1, 10, offline = true))
+            assertNotEquals(WorkerState.FAILED, s.state)
+            assertEquals(WorkerState.BACKOFF, s.state)
+            s = onlineDefault.next(onlineDefault.next(s, WorkerEvent.RetryDue), WorkerEvent.Spawned)
+        }
+    }
+
+    @Test fun ninthOnlineCrashFails() {
+        val onlineDefault = WorkerStateMachine(autoRestart = true)
+        var s = onlineDefault.next(onlineDefault.next(WorkerStatus(), WorkerEvent.Start), WorkerEvent.Spawned)
+        repeat(8) {
+            s = onlineDefault.next(s, WorkerEvent.Exited(1, 10))
+            assertNotEquals(WorkerState.FAILED, s.state)
+            s = onlineDefault.next(onlineDefault.next(s, WorkerEvent.RetryDue), WorkerEvent.Spawned)
+        }
+        assertEquals(WorkerState.FAILED, onlineDefault.next(s, WorkerEvent.Exited(1, 10)).state)
+    }
+
     @Test fun detectsDeadService() {
         assertEquals(Health.DEAD, HealthCheck.evaluate(true, false, false, 100))
         assertEquals(Health.STARTING, HealthCheck.evaluate(true, true, false, 100))

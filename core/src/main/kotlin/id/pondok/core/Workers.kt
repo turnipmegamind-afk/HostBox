@@ -6,7 +6,7 @@ sealed class WorkerEvent {
     object Start : WorkerEvent()
     object Spawned : WorkerEvent()
     object Stop : WorkerEvent()
-    data class Exited(val code: Int, val uptimeMs: Long) : WorkerEvent()
+    data class Exited(val code: Int, val uptimeMs: Long, val offline: Boolean = false) : WorkerEvent()
     object RetryDue : WorkerEvent()
 }
 
@@ -40,8 +40,12 @@ class WorkerStateMachine(
         if (!autoRestart) {
             return WorkerStatus(if (event.code == 0) WorkerState.STOPPED else WorkerState.FAILED)
         }
-        val failures = if (event.uptimeMs >= stableAfterMs) 1 else current.failures + 1
-        if (failures > maxFailures) return WorkerStatus(WorkerState.FAILED, failures)
+        val failures = when {
+            event.uptimeMs >= stableAfterMs -> 1
+            event.offline -> maxOf(1, current.failures)
+            else -> current.failures + 1
+        }
+        if (!event.offline && failures > maxFailures) return WorkerStatus(WorkerState.FAILED, failures)
         val delay = minOf(maxDelayMs, baseDelayMs shl minOf(failures - 1, 16))
         return WorkerStatus(WorkerState.BACKOFF, failures, delay)
     }
